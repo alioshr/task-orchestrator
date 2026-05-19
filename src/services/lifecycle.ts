@@ -222,3 +222,245 @@ export function advanceEntity(params: {
     return err(error?.message || 'Internal error', 'INTERNAL_ERROR');
   }
 }
+
+// ============================================================================
+// blockEntity — moved verbatim from the block MCP tool closure.
+// ============================================================================
+
+const DASHLESS_UUID_REGEX = /^[0-9a-f]{32}$/i;
+
+function isValidDashlessUuid(s: string): boolean {
+  return DASHLESS_UUID_REGEX.test(s);
+}
+
+function validateBlockedByInput(
+  blockedBy: unknown,
+  blockedReason: string | undefined
+): { blockers: string[]; isNoOp: boolean } {
+  if (blockedBy === 'NO_OP') {
+    if (!blockedReason?.trim()) {
+      throw new Error('blockedReason is required when blockedBy is NO_OP');
+    }
+    return { blockers: ['NO_OP'], isNoOp: true };
+  }
+
+  if (Array.isArray(blockedBy)) {
+    if (blockedBy.length === 0) {
+      throw new Error('blockedBy array must not be empty. Use unblock to remove blockers.');
+    }
+
+    const normalized: string[] = [];
+    for (const item of blockedBy) {
+      if (typeof item !== 'string') {
+        throw new Error(`Invalid blockedBy item: expected UUID string, got ${typeof item}`);
+      }
+      const clean = item.replace(/-/g, '').toLowerCase();
+      if (!isValidDashlessUuid(clean)) {
+        throw new Error(`Invalid UUID in blockedBy: ${item}`);
+      }
+      normalized.push(clean);
+    }
+    return { blockers: normalized, isNoOp: false };
+  }
+
+  throw new Error('blockedBy must be an array of UUIDs or the string "NO_OP"');
+}
+
+export interface BlockOutcome {
+  entity: Record<string, unknown>;
+  addedBlockers: string[];
+  totalBlockers: string[];
+}
+
+export function blockEntity(params: {
+  containerType: 'task' | 'feature';
+  id: string;
+  version: number;
+  blockedBy: string[] | 'NO_OP';
+  blockedReason?: string;
+}): Result<BlockOutcome> {
+  try {
+    const { containerType, id, version, blockedBy, blockedReason } = params;
+    const table = getTable(containerType);
+
+    const { blockers: newBlockers, isNoOp } = validateBlockedByInput(blockedBy, blockedReason);
+
+    const result = transaction(() => {
+      const entity = queryOne<EntityRow>(
+        `SELECT id, status, blocked_by, blocked_reason, related_to, version FROM ${table} WHERE id = ?`,
+        [id]
+      );
+
+      if (!entity) {
+        return { error: `${containerType} not found: ${id}`, code: 'NOT_FOUND' as const };
+      }
+      if (entity.version !== version) {
+        return {
+          error: `Version conflict: expected ${version}, found ${entity.version}`,
+          code: 'CONFLICT' as const,
+        };
+      }
+      if (isTerminal(containerType, entity.status)) {
+        return {
+          error: `Cannot block: ${containerType} is in terminal state ${entity.status}`,
+          code: 'INVALID_OPERATION' as const,
+        };
+      }
+
+      if (!isNoOp) {
+        for (const blockerId of newBlockers) {
+          const taskRow = queryOne<{ id: string; status: string }>(
+            'SELECT id, status FROM tasks WHERE id = ?',
+            [blockerId]
+          );
+          const featureRow = queryOne<{ id: string; status: string }>(
+            'SELECT id, status FROM features WHERE id = ?',
+            [blockerId]
+          );
+
+          const blockerEntity = taskRow || featureRow;
+          if (!blockerEntity) {
+            return { error: `Blocker entity not found: ${blockerId}`, code: 'VALIDATION_ERROR' as const };
+          }
+          const blockerType = taskRow ? 'task' : 'feature';
+          if (isTerminal(blockerType, blockerEntity.status)) {
+            return {
+              error: `Cannot use ${blockerId} as blocker: it is in terminal state ${blockerEntity.status}`,
+              code: 'VALIDATION_ERROR' as const,
+            };
+          }
+        }
+      }
+
+      const existingBlockers = parseJsonArray(entity.blocked_by);
+      const mergedSet = new Set([...existingBlockers, ...newBlockers]);
+      const merged = Array.from(mergedSet);
+
+      const timestamp = now();
+      const newReason = blockedReason?.trim() || entity.blocked_reason;
+
+      execute(
+        `UPDATE ${table} SET blocked_by = ?, blocked_reason = ?, version = version + 1, modified_at = ? WHERE id = ?`,
+        [JSON.stringify(merged), newReason, timestamp, id]
+      );
+
+      const updated = queryOne<Record<string, unknown>>(
+        `SELECT * FROM ${table} WHERE id = ?`,
+        [id]
+      );
+
+      return {
+        success: true as const,
+        entity: updated!,
+        addedBlockers: newBlockers.filter(b => !existingBlockers.includes(b)),
+        totalBlockers: merged,
+      };
+    });
+
+    if ('error' in result) {
+      return err(result.error, result.code);
+    }
+
+    return ok({
+      entity: result.entity,
+      addedBlockers: result.addedBlockers,
+      totalBlockers: result.totalBlockers,
+    });
+  } catch (error: any) {
+    return err(error?.message || 'Internal error', 'VALIDATION_ERROR');
+  }
+}
+
+// ============================================================================
+// unblockEntity — moved verbatim from the unblock MCP tool closure.
+// ============================================================================
+
+function normalizeUnblockInput(blockedBy: unknown): string[] {
+  if (blockedBy === 'NO_OP') return ['NO_OP'];
+  if (Array.isArray(blockedBy)) {
+    return blockedBy.map(item => {
+      if (typeof item !== 'string') {
+        throw new Error(`Invalid blockedBy item: expected string, got ${typeof item}`);
+      }
+      return item.replace(/-/g, '').toLowerCase();
+    });
+  }
+  throw new Error('blockedBy must be an array of UUIDs or the string "NO_OP"');
+}
+
+export interface UnblockOutcome {
+  entity: Record<string, unknown>;
+  removedBlockers: string[];
+  remainingBlockers: string[];
+  isFullyUnblocked: boolean;
+}
+
+export function unblockEntity(params: {
+  containerType: 'task' | 'feature';
+  id: string;
+  version: number;
+  blockedBy: string[] | 'NO_OP';
+}): Result<UnblockOutcome> {
+  try {
+    const { containerType, id, version, blockedBy } = params;
+    const table = getTable(containerType);
+
+    const toRemove = normalizeUnblockInput(blockedBy);
+
+    const result = transaction(() => {
+      const entity = queryOne<EntityRow>(
+        `SELECT id, status, blocked_by, blocked_reason, related_to, version FROM ${table} WHERE id = ?`,
+        [id]
+      );
+
+      if (!entity) {
+        return { error: `${containerType} not found: ${id}`, code: 'NOT_FOUND' as const };
+      }
+      if (entity.version !== version) {
+        return {
+          error: `Version conflict: expected ${version}, found ${entity.version}`,
+          code: 'CONFLICT' as const,
+        };
+      }
+
+      const existingBlockers = parseJsonArray(entity.blocked_by);
+      const remaining = existingBlockers.filter(b => !toRemove.includes(b));
+      const removed = existingBlockers.filter(b => toRemove.includes(b));
+
+      const clearReason = !remaining.includes('NO_OP');
+      const newReason = clearReason ? null : entity.blocked_reason;
+
+      const timestamp = now();
+      execute(
+        `UPDATE ${table} SET blocked_by = ?, blocked_reason = ?, version = version + 1, modified_at = ? WHERE id = ?`,
+        [JSON.stringify(remaining), newReason, timestamp, id]
+      );
+
+      const updated = queryOne<Record<string, unknown>>(
+        `SELECT * FROM ${table} WHERE id = ?`,
+        [id]
+      );
+
+      return {
+        success: true as const,
+        entity: updated!,
+        removedBlockers: removed,
+        remainingBlockers: remaining,
+        isFullyUnblocked: remaining.length === 0,
+      };
+    });
+
+    if ('error' in result) {
+      return err(result.error, result.code);
+    }
+
+    return ok({
+      entity: result.entity,
+      removedBlockers: result.removedBlockers,
+      remainingBlockers: result.remainingBlockers,
+      isFullyUnblocked: result.isFullyUnblocked,
+    });
+  } catch (error: any) {
+    return err(error?.message || 'Internal error', 'VALIDATION_ERROR');
+  }
+}

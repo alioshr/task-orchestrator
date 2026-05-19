@@ -5,7 +5,7 @@ import { createFeature, getFeature } from '../repos/features';
 import { createTask, getTask } from '../repos/tasks';
 import { execute, queryOne } from '../repos/base';
 import { Priority } from '../domain/types';
-import { advanceEntity } from './lifecycle';
+import { advanceEntity, blockEntity, unblockEntity } from './lifecycle';
 
 beforeAll(() => {
   resetConfig();
@@ -120,5 +120,88 @@ describe('advanceEntity service', () => {
     // Dependent's blocked_by should now be empty.
     const row = queryOne<{ blocked_by: string }>('SELECT blocked_by FROM tasks WHERE id = ?', [dependent.id]);
     expect(row?.blocked_by).toBe('[]');
+  });
+});
+
+describe('blockEntity service', () => {
+  it('merges new UUID blockers (idempotent)', () => {
+    const a = mkTask(undefined, 'a');
+    const b = mkTask(undefined, 'b');
+    const r1 = blockEntity({ containerType: 'task', id: a.id, version: 1, blockedBy: [b.id] });
+    expect(r1.success).toBe(true);
+    if (!r1.success) return;
+    expect(r1.data.addedBlockers).toContain(b.id.replace(/-/g, '').toLowerCase());
+    // Idempotent second call: nothing new added.
+    const r2 = blockEntity({ containerType: 'task', id: a.id, version: 2, blockedBy: [b.id] });
+    expect(r2.success).toBe(true);
+    if (!r2.success) return;
+    expect(r2.data.addedBlockers).toEqual([]);
+  });
+
+  it('requires blockedReason when blockedBy is NO_OP', () => {
+    const t = mkTask();
+    const res = blockEntity({ containerType: 'task', id: t.id, version: 1, blockedBy: 'NO_OP' });
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.error).toContain('blockedReason is required');
+  });
+
+  it('rejects unknown blocker id with VALIDATION_ERROR', () => {
+    const t = mkTask();
+    const res = blockEntity({
+      containerType: 'task',
+      id: t.id,
+      version: 1,
+      blockedBy: ['ffffffffffffffffffffffffffffffff'],
+    });
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects blocking a terminal entity', () => {
+    const t = mkTask();
+    advanceEntity({ containerType: 'task', id: t.id, version: 1 });
+    advanceEntity({ containerType: 'task', id: t.id, version: 2 }); // CLOSED
+    const res = blockEntity({ containerType: 'task', id: t.id, version: 3, blockedBy: 'NO_OP', blockedReason: 'r' });
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.code).toBe('INVALID_OPERATION');
+  });
+});
+
+describe('unblockEntity service', () => {
+  it('removes specified blockers (and clears reason when NO_OP gone)', () => {
+    const a = mkTask(undefined, 'a');
+    const b = mkTask(undefined, 'b');
+    blockEntity({ containerType: 'task', id: a.id, version: 1, blockedBy: [b.id] });
+    blockEntity({ containerType: 'task', id: a.id, version: 2, blockedBy: 'NO_OP', blockedReason: 'r' });
+
+    const cleanB = b.id.replace(/-/g, '').toLowerCase();
+    const res = unblockEntity({ containerType: 'task', id: a.id, version: 3, blockedBy: [cleanB] });
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.removedBlockers).toEqual([cleanB]);
+    expect(res.data.remainingBlockers).toEqual(['NO_OP']);
+    expect(res.data.isFullyUnblocked).toBe(false);
+
+    const res2 = unblockEntity({ containerType: 'task', id: a.id, version: 4, blockedBy: 'NO_OP' });
+    expect(res2.success).toBe(true);
+    if (!res2.success) return;
+    expect(res2.data.isFullyUnblocked).toBe(true);
+    expect((res2.data.entity as any).blocked_reason).toBeNull();
+  });
+
+  it('is idempotent when no matching blockers exist', () => {
+    const t = mkTask();
+    const res = unblockEntity({
+      containerType: 'task',
+      id: t.id,
+      version: 1,
+      blockedBy: ['ffffffffffffffffffffffffffffffff'],
+    });
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.removedBlockers).toEqual([]);
   });
 });
