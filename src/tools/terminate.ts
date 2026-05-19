@@ -4,7 +4,7 @@ import { createSuccessResponse, createErrorResponse, uuidSchema, dependencyConta
 import { isTerminal, EXIT_STATE, getPipeline } from '../config';
 import { queryOne, queryAll, execute, now } from '../repos/base';
 import { transaction } from '../db/client';
-import { getTable, autoUnblock, findAffectedDependents } from './pipeline-helpers';
+import { getTable, autoUnblock, findAffectedDependents } from '../services/pipeline-helpers';
 
 interface EntityRow {
   id: string;

@@ -13,7 +13,7 @@
 import { getNextState, isTerminal, getPipelinePosition, EXIT_STATE } from '../config';
 import { queryOne, queryAll, execute, now, ok, err } from '../repos/base';
 import { transaction } from '../db/client';
-import { parseJsonArray, getTable, autoUnblock } from '../tools/pipeline-helpers';
+import { parseJsonArray, getTable, autoUnblock } from './pipeline-helpers';
 import type { Result } from '../domain/types';
 
 interface EntityRow {
@@ -279,11 +279,20 @@ export function blockEntity(params: {
   blockedBy: string[] | 'NO_OP';
   blockedReason?: string;
 }): Result<BlockOutcome> {
-  try {
-    const { containerType, id, version, blockedBy, blockedReason } = params;
-    const table = getTable(containerType);
+  const { containerType, id, version, blockedBy, blockedReason } = params;
+  const table = getTable(containerType);
 
-    const { blockers: newBlockers, isNoOp } = validateBlockedByInput(blockedBy, blockedReason);
+  // Input validation throws are semantically VALIDATION_ERROR; isolate them
+  // so the outer catch can map other (DB/internal) throws to INTERNAL_ERROR.
+  let validated: { blockers: string[]; isNoOp: boolean };
+  try {
+    validated = validateBlockedByInput(blockedBy, blockedReason);
+  } catch (error: any) {
+    return err(error?.message || 'Invalid input', 'VALIDATION_ERROR');
+  }
+  const { blockers: newBlockers, isNoOp } = validated;
+
+  try {
 
     const result = transaction(() => {
       const entity = queryOne<EntityRow>(
@@ -367,7 +376,7 @@ export function blockEntity(params: {
       totalBlockers: result.totalBlockers,
     });
   } catch (error: any) {
-    return err(error?.message || 'Internal error', 'VALIDATION_ERROR');
+    return err(error?.message || 'Internal error', 'INTERNAL_ERROR');
   }
 }
 
@@ -401,11 +410,17 @@ export function unblockEntity(params: {
   version: number;
   blockedBy: string[] | 'NO_OP';
 }): Result<UnblockOutcome> {
-  try {
-    const { containerType, id, version, blockedBy } = params;
-    const table = getTable(containerType);
+  const { containerType, id, version, blockedBy } = params;
+  const table = getTable(containerType);
 
-    const toRemove = normalizeUnblockInput(blockedBy);
+  let toRemove: string[];
+  try {
+    toRemove = normalizeUnblockInput(blockedBy);
+  } catch (error: any) {
+    return err(error?.message || 'Invalid input', 'VALIDATION_ERROR');
+  }
+
+  try {
 
     const result = transaction(() => {
       const entity = queryOne<EntityRow>(
@@ -461,6 +476,6 @@ export function unblockEntity(params: {
       isFullyUnblocked: result.isFullyUnblocked,
     });
   } catch (error: any) {
-    return err(error?.message || 'Internal error', 'VALIDATION_ERROR');
+    return err(error?.message || 'Internal error', 'INTERNAL_ERROR');
   }
 }

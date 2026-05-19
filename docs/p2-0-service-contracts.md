@@ -86,3 +86,11 @@ export function findProjectByExactName(name:string): Result<{match:Project|null;
 ```
 
 `AdvanceOutcome`/`BlockOutcome` = exactly the data the current closures compute (entity, oldStatus/newStatus, pipelinePosition, unblockedEntities, featureTransition, featureUnblockedEntities, addedBlockers, totalBlockers). Adapters re-apply the existing `createSuccessResponse/createErrorResponse` message strings so MCP text output is unchanged.
+
+## Public surface — deep imports, not barrels (decision 2026-05-20)
+
+The new `services/selection` and `services/lifecycle` modules are **not** re-exported from `src/services/index.ts` or `src/index.ts`. Consumers (including `task-orchestrator-gui`) compose them via deep source imports (`@allpepper/task-orchestrator/src/services/selection`), matching the existing pattern the GUI repo already uses for `repos/*`, `db/migrate`, `config`, etc. — and matching how `getNextTask` / `advanceEntity` are wired into MCP tools internally. Rationale: this package has no `exports` map; deep imports already are the accepted public surface; adding a barrel would create two ways to consume the same thing and invite drift. If a curated public API is ever needed, that's a separate, explicit decision.
+
+## Error-code boundary (decision 2026-05-20)
+
+`blockEntity` / `unblockEntity` split their outer `try` so that pre-transaction input-validation throws (`validateBlockedByInput`, `normalizeUnblockInput`) return `err(message, 'VALIDATION_ERROR')` and any other thrown error returns `err(message, 'INTERNAL_ERROR')`. Earlier drafts mapped everything to `VALIDATION_ERROR`, which would have made unexpected DB/internal failures look like user-input faults to the GUI consumer. MCP payload parity is preserved (existing `pipeline-tools.test.ts` block/unblock describes assert `success===false` + message substrings; none assert on `code` or its absence — verified 2026-05-20).
