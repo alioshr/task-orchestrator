@@ -10,7 +10,32 @@
 import { queryOne, ok, err } from '../repos/base';
 import type { Result } from '../domain/types';
 
-export type TaskRow = Record<string, unknown>;
+/**
+ * Explicit raw-row contract (parity decision A): the get_next_task MCP tool
+ * emits the unmapped `tasks` row, so this service does the same. Columns mirror
+ * the `tasks` schema verbatim — snake_case, JSON-as-string for blocked_by /
+ * related_to — so callers cannot accidentally consume a "modernized" payload.
+ * The GUI adapter is responsible for mapping these into a clean shape.
+ */
+export interface TaskRow {
+  id: string;
+  project_id: string | null;
+  feature_id: string | null;
+  title: string;
+  summary: string;
+  description: string | null;
+  status: string;
+  priority: string;
+  complexity: number;
+  blocked_by: string;
+  blocked_reason: string | null;
+  related_to: string;
+  version: number;
+  last_modified_by: string | null;
+  created_at: string;
+  modified_at: string;
+  search_vector: string | null;
+}
 
 export function getNextTask(params: {
   projectId?: string;

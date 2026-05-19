@@ -78,4 +78,32 @@ describe('getNextTask selection service', () => {
     if (!res.success) return;
     expect(res.data).toBeNull();
   });
+
+  it('filters by priority input (case-insensitive via toUpperCase)', () => {
+    const { projectId, featureId } = seedProjectFeature();
+    mkTask(featureId, 'high', Priority.HIGH, 3);
+    const want = mkTask(featureId, 'medium', Priority.MEDIUM, 3);
+    mkTask(featureId, 'low', Priority.LOW, 3);
+
+    const res = getNextTask({ projectId, priority: 'medium' });
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect((res.data as any).id).toBe(want.id);
+    expect((res.data as any).priority).toBe('MEDIUM');
+  });
+
+  it('breaks priority/complexity ties by oldest created_at', () => {
+    const { projectId, featureId } = seedProjectFeature();
+    const older = mkTask(featureId, 'older', Priority.HIGH, 3);
+    const newer = mkTask(featureId, 'newer', Priority.HIGH, 3);
+    // Force `older` to have an earlier created_at than `newer` so the
+    // ORDER BY created_at ASC tie-breaker is observable deterministically.
+    execute("UPDATE tasks SET created_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [older.id]);
+    execute("UPDATE tasks SET created_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", [newer.id]);
+
+    const res = getNextTask({ projectId });
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect((res.data as any).id).toBe(older.id);
+  });
 });

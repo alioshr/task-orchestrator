@@ -47,7 +47,11 @@ beforeEach(() => {
 });
 
 describe('get_next_task tool', () => {
-  it('returns the selected task row on success', async () => {
+  it('returns the raw snake_case tasks row (parity decision A)', async () => {
+    // This test locks the MCP get_next_task payload to the unmapped DB row.
+    // Asserting only `id` / `status` would silently accept a future mapped
+    // `Task` (camelCase, Date objects, parsed arrays) — so we explicitly
+    // assert snake_case columns and the absence of their camelCase analogues.
     const p = createProject({ name: 'P', summary: 's' });
     if (!p.success) throw new Error(p.error);
     const f = createFeature({ projectId: p.data.id, name: 'F', summary: 's', priority: Priority.HIGH });
@@ -58,8 +62,21 @@ describe('get_next_task tool', () => {
     const res = parseResponse(await handler({ projectId: p.data.id }));
     expect(res.success).toBe(true);
     expect(res.message).toBe('Next task retrieved successfully');
-    expect(res.data.id).toBe(t.data.id);
-    expect(res.data.status).toBe('NEW');
+    const row = res.data;
+
+    // Required snake_case columns from the `tasks` schema:
+    expect(row.id).toBe(t.data.id);
+    expect(row.status).toBe('NEW');
+    expect(row.project_id).toBe(p.data.id);
+    expect(row.feature_id).toBe(f.data.id);
+    expect(row.blocked_by).toBe('[]'); // raw JSON string, not parsed array
+    expect(typeof row.created_at).toBe('string'); // raw timestamp, not Date
+
+    // Absence of camelCase / mapped-Task analogues:
+    expect(row.projectId).toBeUndefined();
+    expect(row.featureId).toBeUndefined();
+    expect(row.blockedBy).toBeUndefined();
+    expect(row.createdAt).toBeUndefined();
   });
 
   it('returns the no-tasks message with null data when none match', async () => {
