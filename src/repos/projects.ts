@@ -340,3 +340,35 @@ export function getProjectOverview(id: string): Result<{ project: Project; taskC
     return err(error instanceof Error ? error.message : 'Unknown error', 'OVERVIEW_FAILED');
   }
 }
+
+/**
+ * Exact-name project lookup, candidate-aware. The `projects` table has no
+ * UNIQUE constraint on `name`, so a single name can resolve to multiple rows
+ * — the caller (e.g. the GUI's GET /agent/projects/resolve) needs to be able
+ * to distinguish "unique match", "no match", and "ambiguous". Candidates are
+ * ordered by `created_at ASC` for deterministic output.
+ *
+ * Contract:
+ *   - 1 row  -> ok({ match: <project>, candidates: [<project>] })
+ *   - 0 rows -> ok({ match: null,       candidates: [] })
+ *   - N rows -> ok({ match: null,       candidates: [<all N>] })   // ambiguous
+ *   - blank name -> err('VALIDATION_ERROR')
+ */
+export function findProjectByExactName(
+  name: string
+): Result<{ match: Project | null; candidates: Project[] }> {
+  try {
+    if (!name?.trim()) {
+      return err('Project name cannot be empty', 'VALIDATION_ERROR');
+    }
+    const rows = queryAll<ProjectRow>(
+      'SELECT * FROM projects WHERE name = ? ORDER BY created_at ASC',
+      [name]
+    );
+    const candidates = rows.map(row => rowToProject(row, loadTags(row.id, 'PROJECT')));
+    const match = candidates.length === 1 ? candidates[0]! : null;
+    return ok({ match, candidates });
+  } catch (error) {
+    return err(error instanceof Error ? error.message : 'Unknown error', 'INTERNAL_ERROR');
+  }
+}

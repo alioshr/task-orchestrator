@@ -7,7 +7,8 @@ import {
   updateProject,
   deleteProject,
   searchProjects,
-  getProjectOverview
+  getProjectOverview,
+  findProjectByExactName,
 } from './projects';
 import { createFeature, getFeature } from './features';
 import { createTask, getTask } from './tasks';
@@ -869,5 +870,61 @@ describe('getProjectOverview', () => {
     if (!result.success) {
       expect(result.code).toBe('NOT_FOUND');
     }
+  });
+});
+
+describe('findProjectByExactName', () => {
+  it('returns the single project as both match and candidate on exact match', () => {
+    const p = createProject({ name: 'Payments', summary: 's' });
+    if (!p.success) throw new Error(p.error);
+
+    const res = findProjectByExactName('Payments');
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.match?.id).toBe(p.data.id);
+    expect(res.data.candidates).toHaveLength(1);
+    expect(res.data.candidates[0]!.id).toBe(p.data.id);
+  });
+
+  it('returns null match + empty candidates when no project has that name', () => {
+    createProject({ name: 'Payments', summary: 's' });
+    const res = findProjectByExactName('Missing');
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.match).toBeNull();
+    expect(res.data.candidates).toEqual([]);
+  });
+
+  it('returns null match + all candidates when multiple projects share the name (ambiguous)', () => {
+    const a = createProject({ name: 'Payments', summary: 'first' });
+    const b = createProject({ name: 'Payments', summary: 'second' });
+    if (!a.success || !b.success) throw new Error('seed failed');
+
+    const res = findProjectByExactName('Payments');
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.match).toBeNull();
+    expect(res.data.candidates).toHaveLength(2);
+    const ids = res.data.candidates.map(c => c.id).sort();
+    expect(ids).toEqual([a.data.id, b.data.id].sort());
+  });
+
+  it('is exact-match — case-sensitive, no partial', () => {
+    createProject({ name: 'Payments', summary: 's' });
+
+    const lower = findProjectByExactName('payments');
+    expect(lower.success).toBe(true);
+    if (lower.success) expect(lower.data.match).toBeNull();
+
+    const partial = findProjectByExactName('Pay');
+    expect(partial.success).toBe(true);
+    if (partial.success) expect(partial.data.match).toBeNull();
+  });
+
+  it('rejects a blank name with VALIDATION_ERROR', () => {
+    const res = findProjectByExactName('   ');
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.code).toBe('VALIDATION_ERROR');
   });
 });
