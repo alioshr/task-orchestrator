@@ -895,18 +895,41 @@ describe('findProjectByExactName', () => {
     expect(res.data.candidates).toEqual([]);
   });
 
-  it('returns null match + all candidates when multiple projects share the name (ambiguous)', () => {
+  it('returns null match + all candidates when multiple projects share the name (deterministic order)', () => {
     const a = createProject({ name: 'Payments', summary: 'first' });
     const b = createProject({ name: 'Payments', summary: 'second' });
     if (!a.success || !b.success) throw new Error('seed failed');
+
+    // Force timestamps so the created_at-asc ordering is observable directly,
+    // and pick equal timestamps to also exercise the `id ASC` tie-break.
+    db.run("UPDATE projects SET created_at = '2025-01-01T00:00:00.000Z' WHERE id = ?", [a.data.id]);
+    db.run("UPDATE projects SET created_at = '2025-01-01T00:00:00.000Z' WHERE id = ?", [b.data.id]);
 
     const res = findProjectByExactName('Payments');
     expect(res.success).toBe(true);
     if (!res.success) return;
     expect(res.data.match).toBeNull();
     expect(res.data.candidates).toHaveLength(2);
-    const ids = res.data.candidates.map(c => c.id).sort();
-    expect(ids).toEqual([a.data.id, b.data.id].sort());
+    // Direct order assertion — NOT sorted. With identical created_at, id ASC
+    // determines the order; the lexicographically-smaller id comes first.
+    const [first, second] = [a.data.id, b.data.id].sort();
+    expect(res.data.candidates[0]!.id).toBe(first!);
+    expect(res.data.candidates[1]!.id).toBe(second!);
+  });
+
+  it('orders candidates by created_at ASC (older first) for distinct timestamps', () => {
+    const a = createProject({ name: 'Payments', summary: 'first' });
+    const b = createProject({ name: 'Payments', summary: 'second' });
+    if (!a.success || !b.success) throw new Error('seed failed');
+    // b is *older* than a — should appear first regardless of insert order.
+    db.run("UPDATE projects SET created_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", [a.data.id]);
+    db.run("UPDATE projects SET created_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", [b.data.id]);
+
+    const res = findProjectByExactName('Payments');
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.candidates[0]!.id).toBe(b.data.id);
+    expect(res.data.candidates[1]!.id).toBe(a.data.id);
   });
 
   it('is exact-match — case-sensitive, no partial', () => {

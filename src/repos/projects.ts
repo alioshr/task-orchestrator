@@ -361,8 +361,10 @@ export function findProjectByExactName(
     if (!name?.trim()) {
       return err('Project name cannot be empty', 'VALIDATION_ERROR');
     }
+    // Tie-break created_at with id so equal-millisecond inserts still produce
+    // a stable candidate order (the consumer relies on this for ambiguity UX).
     const rows = queryAll<ProjectRow>(
-      'SELECT * FROM projects WHERE name = ? ORDER BY created_at ASC',
+      'SELECT * FROM projects WHERE name = ? ORDER BY created_at ASC, id ASC',
       [name]
     );
     const candidates = rows.map(row => rowToProject(row, loadTags(row.id, 'PROJECT')));
