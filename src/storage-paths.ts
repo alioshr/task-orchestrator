@@ -63,7 +63,10 @@ export function resolveOrchestratorHomePathFromEnv(
 }
 
 export function resolveOrchestratorHomePath(): string {
-  return resolveOrchestratorHomePathFromEnv(process.env);
+  return resolveOrchestratorHomePathFromEnv({
+    TASK_ORCHESTRATOR_HOME: process.env.TASK_ORCHESTRATOR_HOME,
+    HOME: process.env.HOME,
+  });
 }
 
 export function resolveOrchestratorDbPath(): string {
@@ -72,12 +75,4 @@ export function resolveOrchestratorDbPath(): string {
 
 export function resolveOrchestratorConfigPath(): string {
   return join(resolveOrchestratorHomePath(), 'config.yaml');
-}
-
-export function resolveOrchestratorRuntimeDirPath(): string {
-  return join(resolveOrchestratorHomePath(), 'runtime');
-}
-
-export function resolveOrchestratorRuntimeStatusPath(): string {
-  return join(resolveOrchestratorRuntimeDirPath(), 'mcp-http-status.json');
 }

@@ -1,21 +1,21 @@
 /**
- * Task selection policy, extracted from the get_next_task MCP tool closure so
- * both MCP and the HTTP API compose one implementation. Behavior is identical
- * to the prior in-tool query: highest priority (HIGH>MEDIUM>LOW), then lowest
- * complexity, then oldest, among NEW tasks with no blockers.
+ * Task selection policy, composed by the HTTP agent endpoints. Selection
+ * semantics: highest priority (HIGH>MEDIUM>LOW), then lowest complexity, then
+ * oldest, among NEW tasks with no blockers.
  *
- * Returns the raw `tasks` row (parity decision A — the get_next_task MCP tool
- * emits the unmapped row; callers that want a clean shape map it themselves).
+ * Returns the raw `tasks` row (parity decision A — originally extracted verbatim
+ * from the get_next_task MCP tool closure; callers that want a clean shape map
+ * it themselves).
  */
 import { queryOne, ok, err } from '../repos/base';
 import type { Result } from '../domain/types';
 
 /**
  * Explicit raw-row contract (parity decision A): the get_next_task MCP tool
- * emits the unmapped `tasks` row, so this service does the same. Columns mirror
- * the `tasks` schema verbatim — snake_case, JSON-as-string for blocked_by /
- * related_to — so callers cannot accidentally consume a "modernized" payload.
- * The GUI adapter is responsible for mapping these into a clean shape.
+ * emitted the unmapped `tasks` row, so this service does the same. Columns
+ * mirror the `tasks` schema verbatim — snake_case, JSON-as-string for
+ * blocked_by / related_to — so callers cannot accidentally consume a
+ * "modernized" payload. The HTTP adapter maps these into a clean shape.
  */
 export interface TaskRow {
   id: string;

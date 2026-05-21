@@ -1,11 +1,11 @@
 {
   "name": "@allpepper/task-orchestrator",
-  "version": "3.4.0",
-  "description": "MCP server for hierarchical task orchestration with SQLite persistence",
+  "version": "4.0.0",
+  "description": "HTTP task orchestration server with SQLite persistence",
   "type": "module",
   "main": "src/index.ts",
   "bin": {
-    "task-orchestrator": "src/server.ts"
+    "task-orchestrator": "src/server/main.ts"
   },
   "files": [
     "src",
@@ -20,8 +20,8 @@
     "url": "git+https://github.com/alioshr/task-orchestrator.git"
   },
   "keywords": [
-    "mcp",
     "task-orchestrator",
+    "http",
     "claude",
     "ai",
     "bun",
@@ -37,17 +37,18 @@
     "bun": ">=1.0.0"
   },
   "scripts": {
-    "start": "bun run src/server.ts",
-    "dev": "bun --watch run src/server.ts",
+    "start": "bun run src/server/main.ts",
+    "dev": "bun --watch run src/server/main.ts",
     "test": "bun test",
+    "typecheck": "tsc --noEmit",
     "prepublishOnly": "bun test"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.3",
     "yaml": "^2.8.2"
   },
   "devDependencies": {
     "@types/bun": "latest",
+    "typescript": "^5",
     "semantic-release": "^24.0.0",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/git": "^10.0.1"

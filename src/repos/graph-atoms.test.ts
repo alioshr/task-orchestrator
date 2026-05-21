@@ -751,7 +751,7 @@ describe('searchAtoms', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.length).toBe(1);
-      expect(result.data[0].name).toBe('In Mol');
+      expect(result.data[0]!.name).toBe('In Mol');
     }
   });
 
@@ -770,7 +770,7 @@ describe('searchAtoms', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.length).toBe(1);
-      expect(result.data[0].name).toBe('Orphan Atom');
+      expect(result.data[0]!.name).toBe('Orphan Atom');
     }
   });
 
@@ -785,7 +785,7 @@ describe('searchAtoms', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.length).toBe(1);
-      expect(result.data[0].name).toBe('Authentication Handler');
+      expect(result.data[0]!.name).toBe('Authentication Handler');
     }
   });
 
@@ -801,7 +801,7 @@ describe('searchAtoms', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.length).toBe(1);
-      expect(result.data[0].name).toBe('Atom B');
+      expect(result.data[0]!.name).toBe('Atom B');
     }
   });
 
@@ -816,7 +816,7 @@ describe('searchAtoms', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.length).toBe(1);
-      expect(result.data[0].name).toBe('100% done');
+      expect(result.data[0]!.name).toBe('100% done');
     }
   });
 });
@@ -836,8 +836,8 @@ describe('findAtomsByPaths', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.atoms.length).toBe(1);
-      expect(result.data.atoms[0].name).toBe('TS Sources');
-      expect(result.data.atoms[0].matchedPaths).toEqual(['src/foo/bar.ts']);
+      expect(result.data.atoms[0]!.name).toBe('TS Sources');
+      expect(result.data.atoms[0]!.matchedPaths).toEqual(['src/foo/bar.ts']);
       expect(result.data.unmatchedPaths.length).toBe(0);
     }
   });
@@ -857,8 +857,8 @@ describe('findAtomsByPaths', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.atoms.length).toBe(1);
-      expect(result.data.atoms[0].matchedPaths).toContain('src/index.ts');
-      expect(result.data.atoms[0].matchedPaths).toContain('lib/utils.js');
+      expect(result.data.atoms[0]!.matchedPaths).toContain('src/index.ts');
+      expect(result.data.atoms[0]!.matchedPaths).toContain('lib/utils.js');
       expect(result.data.unmatchedPaths.length).toBe(0);
     }
   });
@@ -903,7 +903,7 @@ describe('findAtomsByPaths', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.atoms.length).toBe(1);
-      expect(result.data.atoms[0].name).toBe('TS Only');
+      expect(result.data.atoms[0]!.name).toBe('TS Only');
     }
   });
 });
@@ -929,8 +929,8 @@ describe('getAtomsByMolecule', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.length).toBe(2);
-      expect(result.data[0].name).toBe('Alpha');
-      expect(result.data[1].name).toBe('Zebra');
+      expect(result.data[0]!.name).toBe('Alpha');
+      expect(result.data[1]!.name).toBe('Zebra');
     }
   });
 });

@@ -1,14 +1,10 @@
 /**
- * Lifecycle orchestration services, extracted verbatim from the advance/block/
- * unblock MCP tool closures so both MCP and the HTTP API compose one
- * implementation. Behavior is identical to the prior in-tool transactions:
+ * Lifecycle orchestration services, composed by the HTTP agent endpoints
+ * (src/agent/lifecycle.ts).
  *
  *   - advanceEntity: refuses if blocked or terminal, version-checks, applies
  *     the next pipeline state, auto-unblocks dependents on CLOSED, and runs
  *     parent-feature side-effects when a task transitions.
- *
- * Adapters (src/tools/advance.ts etc.) wrap these results in MCP message/
- * graphHints presentation — that lives at the MCP layer, not here.
  */
 import { getNextState, isTerminal, getPipelinePosition, EXIT_STATE } from '../config';
 import { queryOne, queryAll, execute, now, ok, err } from '../repos/base';
@@ -205,7 +201,7 @@ export function advanceEntity(params: {
     });
 
     if ('error' in result) {
-      return err(result.error, result.code);
+      return err(result.error!, result.code);
     }
 
     return ok({
@@ -367,7 +363,7 @@ export function blockEntity(params: {
     });
 
     if ('error' in result) {
-      return err(result.error, result.code);
+      return err(result.error!, result.code);
     }
 
     return ok({
@@ -466,7 +462,7 @@ export function unblockEntity(params: {
     });
 
     if ('error' in result) {
-      return err(result.error, result.code);
+      return err(result.error!, result.code);
     }
 
     return ok({

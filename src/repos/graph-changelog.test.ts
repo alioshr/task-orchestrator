@@ -7,7 +7,6 @@ import { createTask } from './tasks';
 import { appendChangelog, searchChangelog, getRecentChangelog } from './graph-changelog';
 import { createAtom } from './graph-atoms';
 import { createMolecule } from './graph-molecules';
-import { extractFilePathsFromSection } from '../tools/query-container';
 
 function cleanup() {
   db.run('DELETE FROM graph_changelog');
@@ -254,7 +253,7 @@ describe('searchChangelog', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.length).toBe(1);
-      expect(result.data[0].summary).toBe('Entry 2');
+      expect(result.data[0]!.summary).toBe('Entry 2');
     }
   });
 
@@ -313,69 +312,5 @@ describe('getRecentChangelog', () => {
     const entries = getRecentChangelog('atom', 'nonexistent-id');
 
     expect(entries).toEqual([]);
-  });
-});
-
-// ============================================================================
-// extractFilePathsFromSection
-// ============================================================================
-
-describe('extractFilePathsFromSection', () => {
-  it('should extract line-delimited paths', () => {
-    const content = 'src/index.ts\nsrc/utils/helper.ts\nsrc/db/client.ts';
-    const paths = extractFilePathsFromSection(content);
-
-    expect(paths).toEqual(['src/index.ts', 'src/utils/helper.ts', 'src/db/client.ts']);
-  });
-
-  it('should extract comma-separated paths', () => {
-    const content = 'src/a.ts, src/b.ts, src/c.ts';
-    const paths = extractFilePathsFromSection(content);
-
-    expect(paths).toEqual(['src/a.ts', 'src/b.ts', 'src/c.ts']);
-  });
-
-  it('should handle mixed line and comma format', () => {
-    const content = 'src/a.ts, src/b.ts\nsrc/c.ts';
-    const paths = extractFilePathsFromSection(content);
-
-    expect(paths).toEqual(['src/a.ts', 'src/b.ts', 'src/c.ts']);
-  });
-
-  it('should skip empty lines', () => {
-    const content = 'src/a.ts\n\n\nsrc/b.ts\n';
-    const paths = extractFilePathsFromSection(content);
-
-    expect(paths).toEqual(['src/a.ts', 'src/b.ts']);
-  });
-
-  it('should skip comment lines starting with #', () => {
-    const content = '# These are context files\nsrc/a.ts\n# another comment\nsrc/b.ts';
-    const paths = extractFilePathsFromSection(content);
-
-    expect(paths).toEqual(['src/a.ts', 'src/b.ts']);
-  });
-
-  it('should skip comment lines starting with //', () => {
-    const content = '// File list\nsrc/a.ts\n// more comments\nsrc/b.ts';
-    const paths = extractFilePathsFromSection(content);
-
-    expect(paths).toEqual(['src/a.ts', 'src/b.ts']);
-  });
-
-  it('should return empty array for empty or whitespace content', () => {
-    expect(extractFilePathsFromSection('   ')).toEqual([]);
-    expect(extractFilePathsFromSection('\n\n')).toEqual([]);
-  });
-
-  it('should return empty array for empty string', () => {
-    expect(extractFilePathsFromSection('')).toEqual([]);
-  });
-
-  it('should trim whitespace from paths', () => {
-    const content = '  src/a.ts  \n  src/b.ts  ';
-    const paths = extractFilePathsFromSection(content);
-
-    expect(paths).toEqual(['src/a.ts', 'src/b.ts']);
   });
 });

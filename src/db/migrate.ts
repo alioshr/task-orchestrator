@@ -58,7 +58,7 @@ function loadMigrations(): Migration[] {
     }
 
     return {
-      version: Number.parseInt(match[1], 10),
+      version: Number.parseInt(match[1]!, 10),
       name: file,
       sql: readFileSync(join(migrationsDir, file), 'utf-8'),
     };
@@ -187,7 +187,7 @@ export function runMigrations(): void {
   if (migrations.length === 1) {
     const { missingTables } = collectSchemaIssues();
     if (missingTables.length > 0) {
-      applySchemaRepair(migrations[0]);
+      applySchemaRepair(migrations[0]!);
     }
   }
 
