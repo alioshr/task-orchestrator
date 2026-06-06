@@ -1,5 +1,4 @@
 import {
-  db,
   generateId,
   now,
   queryOne,
@@ -12,6 +11,9 @@ import {
   saveTags,
   deleteTags,
   buildPaginationClause,
+  savepoint,
+  releaseSavepoint,
+  rollbackToSavepoint,
 } from './base';
 import type { Result, Task } from '../domain/types';
 import { Priority, EntityType } from '../domain/types';
@@ -138,7 +140,7 @@ export function createTask(params: {
     const status = params.status ?? 'NEW';
     const searchVector = buildSearchVector(params.title, params.summary, params.description);
 
-    db.run('BEGIN TRANSACTION');
+    savepoint('sp_create_task');
 
     try {
       execute(
@@ -172,7 +174,7 @@ export function createTask(params: {
         saveTags(id, EntityType.TASK, params.tags);
       }
 
-      db.run('COMMIT');
+      releaseSavepoint('sp_create_task');
 
       const row = queryOne<TaskRow>('SELECT * FROM tasks WHERE id = ?', [id]);
       if (!row) {
@@ -181,7 +183,7 @@ export function createTask(params: {
 
       return ok(rowToTask(row));
     } catch (error) {
-      db.run('ROLLBACK');
+      rollbackToSavepoint('sp_create_task');
       throw error;
     }
   } catch (error) {
@@ -236,7 +238,7 @@ export function updateTask(
       );
     }
 
-    db.run('BEGIN TRANSACTION');
+    savepoint('sp_update_task');
 
     try {
       const updates: string[] = [];
@@ -244,7 +246,7 @@ export function updateTask(
 
       if (params.title !== undefined) {
         if (!params.title.trim()) {
-          db.run('ROLLBACK');
+          rollbackToSavepoint('sp_update_task');
           return err('Title cannot be empty', 'VALIDATION_ERROR');
         }
         updates.push('title = ?');
@@ -253,7 +255,7 @@ export function updateTask(
 
       if (params.summary !== undefined) {
         if (!params.summary.trim()) {
-          db.run('ROLLBACK');
+          rollbackToSavepoint('sp_update_task');
           return err('Summary cannot be empty', 'VALIDATION_ERROR');
         }
         updates.push('summary = ?');
@@ -316,7 +318,7 @@ export function updateTask(
       const changes = execute(sql, values);
 
       if (changes === 0) {
-        db.run('ROLLBACK');
+        rollbackToSavepoint('sp_update_task');
         return err('Update failed: version conflict', 'CONFLICT');
       }
 
@@ -324,7 +326,7 @@ export function updateTask(
         saveTags(id, EntityType.TASK, params.tags);
       }
 
-      db.run('COMMIT');
+      releaseSavepoint('sp_update_task');
 
       const updated = queryOne<TaskRow>('SELECT * FROM tasks WHERE id = ?', [id]);
       if (!updated) {
@@ -333,7 +335,7 @@ export function updateTask(
 
       return ok(rowToTask(updated));
     } catch (error) {
-      db.run('ROLLBACK');
+      rollbackToSavepoint('sp_update_task');
       throw error;
     }
   } catch (error) {
@@ -348,7 +350,7 @@ export function deleteTask(id: string): Result<boolean> {
       return err(`Task not found: ${id}`, 'NOT_FOUND');
     }
 
-    db.run('BEGIN TRANSACTION');
+    savepoint('sp_delete_task');
 
     try {
       // Delete related sections
@@ -360,11 +362,11 @@ export function deleteTask(id: string): Result<boolean> {
       // Delete the task
       execute('DELETE FROM tasks WHERE id = ?', [id]);
 
-      db.run('COMMIT');
+      releaseSavepoint('sp_delete_task');
 
       return ok(true);
     } catch (error) {
-      db.run('ROLLBACK');
+      rollbackToSavepoint('sp_delete_task');
       throw error;
     }
   } catch (error) {

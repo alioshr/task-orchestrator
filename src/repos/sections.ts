@@ -1,5 +1,4 @@
 import {
-  db,
   generateId,
   now,
   queryOne,
@@ -8,6 +7,9 @@ import {
   ok,
   err,
   toDate,
+  savepoint,
+  releaseSavepoint,
+  rollbackToSavepoint,
 } from './base';
 import type { Result, Section } from '../domain/types';
 import { ContentFormat, EntityType, NotFoundError, ValidationError } from '../domain/types';
@@ -360,7 +362,7 @@ export function reorderSections(
 ): Result<boolean> {
   try {
     // Use transaction for atomic updates
-    db.run('BEGIN TRANSACTION');
+    savepoint('sp_reorder_sections');
 
     try {
       const timestamp = now();
@@ -385,10 +387,10 @@ export function reorderSections(
         );
       }
 
-      db.run('COMMIT');
+      releaseSavepoint('sp_reorder_sections');
       return ok(true);
     } catch (error) {
-      db.run('ROLLBACK');
+      rollbackToSavepoint('sp_reorder_sections');
       throw error;
     }
   } catch (error) {
@@ -408,7 +410,7 @@ export function bulkCreateSections(
     }
 
     // Use transaction for atomic bulk insert
-    db.run('BEGIN TRANSACTION');
+    savepoint('sp_bulk_create_sections');
 
     try {
       const created: Section[] = [];
@@ -466,10 +468,10 @@ export function bulkCreateSections(
         created.push(rowToSection(row));
       }
 
-      db.run('COMMIT');
+      releaseSavepoint('sp_bulk_create_sections');
       return ok(created);
     } catch (error) {
-      db.run('ROLLBACK');
+      rollbackToSavepoint('sp_bulk_create_sections');
       throw error;
     }
   } catch (error) {
@@ -487,16 +489,16 @@ export function bulkDeleteSections(ids: string[]): Result<number> {
     }
 
     // Use transaction for atomic bulk delete
-    db.run('BEGIN TRANSACTION');
+    savepoint('sp_bulk_delete_sections');
 
     try {
       const placeholders = ids.map(() => '?').join(',');
       const changes = execute(`DELETE FROM sections WHERE id IN (${placeholders})`, ids);
 
-      db.run('COMMIT');
+      releaseSavepoint('sp_bulk_delete_sections');
       return ok(changes);
     } catch (error) {
-      db.run('ROLLBACK');
+      rollbackToSavepoint('sp_bulk_delete_sections');
       throw error;
     }
   } catch (error) {

@@ -39,6 +39,31 @@ export function transaction<T>(fn: () => T): T {
   return db.transaction(fn)();
 }
 
+// --- Savepoint helpers (nestable transaction units) ---
+//
+// Repo writes use SAVEPOINTs instead of raw `BEGIN TRANSACTION` so they
+// COMPOSE: a write stays atomic when called standalone (a savepoint opened
+// outside a transaction implicitly starts one; releasing the outermost
+// savepoint commits it) AND nests inside an outer transaction()/savepoint
+// without the SQLite "cannot start a transaction within a transaction" error.
+// This is what lets composeStory wrap many repo writes in ONE atomic
+// transaction instead of relying on best-effort compensation.
+//
+// Names are fixed internal identifiers (never user input). Distinct per repo
+// function so a nested call never mis-targets an enclosing savepoint.
+export function savepoint(name: string): void {
+  db.run(`SAVEPOINT ${name}`);
+}
+
+export function releaseSavepoint(name: string): void {
+  db.run(`RELEASE SAVEPOINT ${name}`);
+}
+
+export function rollbackToSavepoint(name: string): void {
+  db.run(`ROLLBACK TO SAVEPOINT ${name}`);
+  db.run(`RELEASE SAVEPOINT ${name}`);
+}
+
 // UUID helper - generates a random UUID v4 as hex string (no dashes)
 export function generateId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));

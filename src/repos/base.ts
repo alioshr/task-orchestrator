@@ -1,9 +1,16 @@
-import { db, generateId, now } from '../db/client';
+import {
+  db,
+  generateId,
+  now,
+  savepoint,
+  releaseSavepoint,
+  rollbackToSavepoint,
+} from '../db/client';
 import type { Result } from '../domain/types';
 import { NotFoundError, ValidationError, ConflictError } from '../domain/types';
 
 // Re-export for convenience
-export { db, generateId, now };
+export { db, generateId, now, savepoint, releaseSavepoint, rollbackToSavepoint };
 
 // --- Query helpers ---
 
