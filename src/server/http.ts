@@ -37,6 +37,7 @@ import { createProjectHandler } from '../agent/create-project';
 import { nextTask } from '../agent/next-task';
 import { taskContext } from '../agent/task-context';
 import { startTask, completeTask, blockTask } from '../agent/lifecycle';
+import { projectBoard } from '../ui/board';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
 
@@ -220,6 +221,12 @@ export function buildFetchHandler(): (
         const contextMatch = url.pathname.match(/^\/agent\/tasks\/([^/]+)\/context$/);
         if (contextMatch) {
           const { status, body } = taskContext(contextMatch[1]);
+          return json(status, body);
+        }
+        // Human-client board read (TUI + GUI).
+        const boardMatch = url.pathname.match(/^\/ui\/projects\/([^/]+)\/board$/);
+        if (boardMatch) {
+          const { status, body } = projectBoard(boardMatch[1]);
           return json(status, body);
         }
       }
