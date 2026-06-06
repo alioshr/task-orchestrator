@@ -1,0 +1,131 @@
+#!/usr/bin/env bun
+// orchestrator CLI entry — the published bin.
+//
+// Layout: positional tokens form the command path; `--flags` carry options.
+// Lifecycle commands manage the singleton daemon locally; all others are thin
+// HTTP forwarders to it. The hidden `__serve` subcommand boots the server in
+// the foreground — `start` re-execs this binary with it, detached.
+
+import pkg from '../../package.json';
+import { parseArgv } from './parse';
+import { resolveAppHome } from '../boot/app-home';
+import { CliError, ExitCode } from './errors';
+import {
+  cmdStart,
+  cmdStop,
+  cmdStatus,
+  cmdRestart,
+  cmdProjectCreate,
+  cmdProjectResolve,
+  cmdStoryPlan,
+  cmdTaskNext,
+  cmdTaskContext,
+  cmdTaskLifecycle,
+  type CommandResult,
+} from './commands';
+
+const HELP = `orchestrator ${pkg.version} — task orchestrator daemon + agent API
+
+Lifecycle:
+  orchestrator start [--port N]     start the singleton daemon (idempotent)
+  orchestrator stop                 stop the running daemon
+  orchestrator status               show daemon status (default command)
+  orchestrator restart [--port N]   stop then start
+  orchestrator version              print version
+
+Projects:
+  orchestrator project create --name N --summary S
+  orchestrator project resolve --name N
+
+Stories:
+  orchestrator story plan --file story.json    (or pipe JSON via stdin)
+
+Tasks:
+  orchestrator task next --project <id>
+  orchestrator task context <id>
+  orchestrator task start <id>
+  orchestrator task complete <id>
+  orchestrator task block <id> --reason "why"
+
+Output is JSON on stdout (add --pretty); human status lines go to stderr.
+Exit codes: 0 ok, 2 usage, 3 daemon-down, 4 API error.`;
+
+async function dispatch(
+  positionals: string[],
+  flags: Record<string, string | boolean>,
+  home: string
+): Promise<CommandResult> {
+  const [group, action] = positionals;
+
+  switch (group) {
+    case undefined:
+    case 'status':
+      return cmdStatus(home);
+    case 'start':
+      return cmdStart(home, flags);
+    case 'stop':
+      return cmdStop(home);
+    case 'restart':
+      return cmdRestart(home, flags);
+    case 'version':
+      return { data: { version: pkg.version }, message: pkg.version };
+
+    case 'project':
+      if (action === 'create') return cmdProjectCreate(home, flags);
+      if (action === 'resolve') return cmdProjectResolve(home, flags);
+      throw new CliError(`unknown command: project ${action ?? ''}`.trim(), ExitCode.USAGE);
+
+    case 'story':
+      if (action === 'plan') return cmdStoryPlan(home, flags);
+      throw new CliError(`unknown command: story ${action ?? ''}`.trim(), ExitCode.USAGE);
+
+    case 'task':
+      if (action === 'next') return cmdTaskNext(home, flags);
+      if (action === 'context') return cmdTaskContext(home, positionals);
+      if (action === 'start' || action === 'complete' || action === 'block') {
+        return cmdTaskLifecycle(home, action, positionals, flags);
+      }
+      throw new CliError(`unknown command: task ${action ?? ''}`.trim(), ExitCode.USAGE);
+
+    default:
+      throw new CliError(`unknown command: ${group}`, ExitCode.USAGE);
+  }
+}
+
+async function main(): Promise<void> {
+  const argv = Bun.argv.slice(2);
+
+  // Hidden internal: run the server in the foreground (what `start` spawns).
+  if (argv[0] === '__serve') {
+    await import('../server/main');
+    return;
+  }
+
+  if (argv[0] === 'help' || argv.includes('--help') || argv.includes('-h')) {
+    console.log(HELP);
+    process.exit(ExitCode.OK);
+  }
+
+  const { positionals, flags } = parseArgv(argv);
+  const home = resolveAppHome();
+
+  try {
+    const result = await dispatch(positionals, flags, home);
+    if (result.message) {
+      console.error(result.message);
+    }
+    if (result.data !== undefined) {
+      console.log(JSON.stringify(result.data, null, flags.pretty ? 2 : 0));
+    }
+    process.exit(ExitCode.OK);
+  } catch (e) {
+    if (e instanceof CliError) {
+      console.error(`error: ${e.message}${e.code ? ` (${e.code})` : ''}`);
+      process.exit(e.exitCode);
+    }
+    console.error(`error: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(ExitCode.GENERIC);
+  }
+}
+
+void main();

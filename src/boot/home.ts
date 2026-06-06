@@ -17,18 +17,7 @@
 import { copyFileSync, existsSync, mkdirSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
-
-function resolveAppHome(): string {
-  // Honor an explicitly configured, non-empty TASK_ORCHESTRATOR_HOME (dev /
-  // tests / CI override). Whitespace-only counts as unset — this mirrors the
-  // BE's own normalize() in storage-paths.ts so phase 1 and phase 2 agree on
-  // what "configured" means.
-  const configured = process.env.TASK_ORCHESTRATOR_HOME?.trim();
-  if (configured) {
-    return configured;
-  }
-  return join(homedir(), 'Library', 'Application Support', 'Task Orchestrator');
-}
+import { resolveAppHome } from './app-home';
 
 // Non-destructive, idempotent legacy adoption: if the new home has no
 // tasks.db but a legacy ~/.task-orchestrator/tasks.db exists, COPY it (plus

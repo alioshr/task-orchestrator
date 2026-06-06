@@ -5,7 +5,8 @@
   "type": "module",
   "main": "src/index.ts",
   "bin": {
-    "task-orchestrator": "src/server/main.ts"
+    "orchestrator": "src/cli/main.ts",
+    "task-orchestrator": "src/cli/main.ts"
   },
   "files": [
     "src",
@@ -39,6 +40,8 @@
   "scripts": {
     "start": "bun run src/server/main.ts",
     "dev": "bun --watch run src/server/main.ts",
+    "cli": "bun run src/cli/main.ts",
+    "build:binary": "bun build --compile src/cli/main.ts --outfile dist/orchestrator",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "bun test"

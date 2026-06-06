@@ -1,6 +1,5 @@
 import { db } from './client';
-import { readFileSync, readdirSync } from 'fs';
-import { join, dirname } from 'path';
+import v001_v3_schema from './migrations/001_v3_schema.sql' with { type: 'text' };
 
 interface Migration {
   version: number;
@@ -45,24 +44,27 @@ const REQUIRED_COLUMNS: Record<string, string[]> = {
   _meta: ['key', 'value', 'updated_at'],
 };
 
+// Migrations are EMBEDDED as text (not scanned from disk) so the compiled
+// single-file binary carries them — a filesystem scan resolves to the virtual
+// /$bunfs path and fails. Register every new migration file here, in order.
+const EMBEDDED_MIGRATIONS: { file: string; sql: string }[] = [
+  { file: '001_v3_schema.sql', sql: v001_v3_schema },
+];
+
 function loadMigrations(): Migration[] {
-  const migrationsDir = join(dirname(import.meta.path), 'migrations');
-  const files = readdirSync(migrationsDir)
-    .filter(file => MIGRATION_FILE_PATTERN.test(file))
-    .sort();
-
-  return files.map(file => {
-    const match = file.match(MIGRATION_FILE_PATTERN);
-    if (!match) {
-      throw new Error(`Invalid migration filename: ${file}`);
-    }
-
-    return {
-      version: Number.parseInt(match[1]!, 10),
-      name: file,
-      sql: readFileSync(join(migrationsDir, file), 'utf-8'),
-    };
-  });
+  return EMBEDDED_MIGRATIONS.filter(({ file }) => MIGRATION_FILE_PATTERN.test(file))
+    .map(({ file, sql }) => {
+      const match = file.match(MIGRATION_FILE_PATTERN);
+      if (!match) {
+        throw new Error(`Invalid migration filename: ${file}`);
+      }
+      return {
+        version: Number.parseInt(match[1]!, 10),
+        name: file,
+        sql,
+      };
+    })
+    .sort((a, b) => a.version - b.version);
 }
 
 function ensureMigrationsTable(): void {
