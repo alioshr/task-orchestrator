@@ -6,7 +6,9 @@ persistence, designed to be driven by AI agents.
 v4 is **HTTP-only**. The MCP server and its ~25 tools were removed — the chatty
 per-entity MCP choreography (≈75–90 calls to plan one feature) is replaced by a
 small set of coarse, transactional HTTP endpoints where the server owns the
-orchestration. Agents talk to it through two thin skills (planning + execute).
+orchestration. Agents drive it through the `orchestrator` CLI — one global
+background daemon plus thin commands that mirror the API — and two thin skills
+(planning + execute).
 
 > Migrating from v3 (MCP)? The MCP tool layer is gone. Capabilities that have
 > no HTTP equivalent yet (`revert`, `terminate`, dependency management, `sync`,
@@ -40,8 +42,11 @@ orchestration. Agents talk to it through two thin skills (planning + execute).
 - Runtime: Bun · Language: TypeScript (ESM, strict) · Persistence: SQLite
   (`bun:sqlite`) · HTTP: `Bun.serve`.
 - Entry points:
-  - Launcher: `src/server/main.ts` (the `task-orchestrator` bin)
-  - Boot (env-first seam): `src/boot/home.ts`
+  - CLI (the `orchestrator` bin): `src/cli/main.ts` — daemon control + thin
+    HTTP-client commands; `src/cli/{daemon,runfile,api-client,commands}.ts`
+  - Server launcher: `src/server/main.ts` (also reached via `orchestrator __serve`)
+  - Boot (env-first seam): `src/boot/home.ts`; home resolver:
+    `src/boot/app-home.ts` → `src/storage-paths.ts` (single source of truth)
   - Runtime startup: `src/server/runtime.ts`
   - HTTP routes: `src/server/http.ts`
   - Planning macro: `src/compose/story.ts`
@@ -50,27 +55,79 @@ orchestration. Agents talk to it through two thin skills (planning + execute).
 
 ## Install & run
 
+The published bin is `orchestrator`, a CLI that runs (and talks to) a single
+background daemon.
+
 ```bash
+# Global install (requires Bun on the machine)
+bun install -g @allpepper/task-orchestrator
+orchestrator start          # start the daemon (idempotent, detached)
+orchestrator status
+orchestrator stop
+
+# …or a self-contained single binary (no Bun needed by the user)
 bun install
-bun run start            # bun run src/server/main.ts
-bun --watch run src/server/main.ts   # dev
+bun run build:binary        # → dist/orchestrator
+./dist/orchestrator start
+
+# Dev
+bun run cli status          # run the CLI from source
+bun run start               # run the server in the foreground directly
 ```
 
 Environment:
-- `PORT` — HTTP port (default `3000`).
-- `TASK_ORCHESTRATOR_HOME` — config/db location (see below).
+- `PORT` — HTTP port the daemon listens on (default `3000`).
+- `TASK_ORCHESTRATOR_HOME` — config/db/runfile location (see Storage & paths).
+
+## CLI
+
+`orchestrator` is the agent-facing interface: lifecycle commands manage one
+global daemon; every other command is a thin client that forwards to the
+daemon's HTTP API (it never opens the DB itself, which keeps a single writer).
+
+**Single global instance.** The daemon is not launched eagerly — any actor
+(human, agent, GUI) starts it imperatively. Its identity (`pid` + `port`) is
+written to a runfile in the app home, so `orchestrator …` from ANY directory
+reaches the same daemon and the same DB. `start` is idempotent (attaches to a
+live instance) and auto-clears a stale runfile (dead pid).
+
+```bash
+orchestrator start [--port N]      # idempotent; detached daemon
+orchestrator stop
+orchestrator status                # default command
+orchestrator restart [--port N]
+orchestrator version
+
+orchestrator project create --name N --summary S
+orchestrator project resolve --name N
+
+orchestrator story plan --file story.json     # or pipe JSON via stdin
+
+orchestrator task next --project <id>
+orchestrator task context <id>
+orchestrator task start <id>
+orchestrator task complete <id>
+orchestrator task block <id> --reason "why"
+```
+
+Output: structured JSON on stdout (add `--pretty`); human status lines on
+stderr. Exit codes: `0` ok, `2` usage, `3` daemon-down, `4` API error; failures
+also carry the API `code` (e.g. `MISSING_FIELD`, `CONFLICT`).
 
 ## Storage & paths
 
-`src/boot/home.ts` resolves the application home **before** any DB module loads:
+The application home is resolved by a **single source of truth**
+(`src/storage-paths.ts`; `src/boot/app-home.ts` delegates to it), so the server,
+the CLI runfile, and `db/client` always agree regardless of CWD:
 
 - Default (macOS): `~/Library/Application Support/Task Orchestrator`
-- Override: `TASK_ORCHESTRATOR_HOME=/custom/path`
+- Override: `TASK_ORCHESTRATOR_HOME=/custom/path` (absolute or `~/`-prefixed)
 - Legacy adoption: if the home has no `tasks.db` but a legacy
   `~/.task-orchestrator/tasks.db` exists, it is **copied** in (the original is
   never moved or deleted).
 
-Files in the home: `config.yaml`, `tasks.db`.
+Files in the home: `config.yaml`, `tasks.db`, `orchestrator.run.json` (the
+daemon runfile).
 
 ## Bootstrapping
 
@@ -140,4 +197,5 @@ bun run typecheck   # tsc --noEmit (strict)
 ## Package metadata
 
 - NPM package: `@allpepper/task-orchestrator`
-- Binary: `task-orchestrator` → `src/server/main.ts`
+- Binary: `orchestrator` (alias `task-orchestrator`) → `src/cli/main.ts`
+- Single-binary build: `bun run build:binary` → `dist/orchestrator`
