@@ -47,14 +47,18 @@
     "prepublishOnly": "bun test"
   },
   "dependencies": {
+    "ink": "^7.0.5",
+    "react": "^19.2.7",
     "yaml": "^2.8.2"
   },
   "devDependencies": {
-    "@types/bun": "latest",
-    "typescript": "^5",
-    "semantic-release": "^24.0.0",
     "@semantic-release/changelog": "^6.0.3",
-    "@semantic-release/git": "^10.0.1"
+    "@semantic-release/git": "^10.0.1",
+    "@types/bun": "latest",
+    "@types/react": "^19.2.17",
+    "ink-testing-library": "^4.0.0",
+    "semantic-release": "^24.0.0",
+    "typescript": "^5"
   },
   "peerDependencies": {
     "typescript": "^5"
