@@ -50,6 +50,12 @@ function toAbsolutePath(pathValue: string): string {
   return isAbsolute(pathValue) ? pathValue : resolve(pathValue);
 }
 
+// THE single source of truth for the application home — used by db/client (DB),
+// server boot (env), and the CLI runfile (via boot/app-home, which delegates
+// here). The canonical default is the macOS Application Support location so the
+// DB is one global instance reachable from any CWD; the legacy
+// `~/.task-orchestrator` is adopted into it by boot/home, never used as a live
+// default.
 export function resolveOrchestratorHomePathFromEnv(
   env: StoragePathEnv,
   osHome?: string
@@ -59,7 +65,12 @@ export function resolveOrchestratorHomePathFromEnv(
     return toAbsolutePath(expandTilde(configured, env, osHome));
   }
 
-  return join(resolveSystemHomeDirectory(env, osHome), '.task-orchestrator');
+  return join(
+    resolveSystemHomeDirectory(env, osHome),
+    'Library',
+    'Application Support',
+    'Task Orchestrator'
+  );
 }
 
 export function resolveOrchestratorHomePath(): string {

@@ -35,7 +35,9 @@ describe('resolveOrchestratorHomePathFromEnv', () => {
     expect(homePath).toBe(resolve('.orchestrator-test'));
   });
 
-  test('falls back to HOME/.task-orchestrator when TASK_ORCHESTRATOR_HOME is not set', () => {
+  const APP_SUPPORT = join('Library', 'Application Support', 'Task Orchestrator');
+
+  test('falls back to the canonical Application Support home when TASK_ORCHESTRATOR_HOME is not set', () => {
     const homePath = resolveOrchestratorHomePathFromEnv(
       {
         HOME: '/Users/demo',
@@ -43,7 +45,7 @@ describe('resolveOrchestratorHomePathFromEnv', () => {
       '/Users/demo'
     );
 
-    expect(homePath).toBe('/Users/demo/.task-orchestrator');
+    expect(homePath).toBe(join('/Users/demo', APP_SUPPORT));
   });
 
   test('does not preserve literal HOME=~ fallback', () => {
@@ -54,6 +56,6 @@ describe('resolveOrchestratorHomePathFromEnv', () => {
       '/Users/demo'
     );
 
-    expect(homePath).toBe(join('/Users/demo', '.task-orchestrator'));
+    expect(homePath).toBe(join('/Users/demo', APP_SUPPORT));
   });
 });

@@ -1,27 +1,22 @@
 // Pure resolution of the application home directory — NO side effects (no
-// mkdir, no env mutation, no legacy adoption). Shared by boot/home.ts (which
+// mkdir, no env mutation, no legacy adoption). Used by boot/home.ts (which
 // layers the side effects on top) and the CLI (which only needs the path, and
 // must NOT trigger DB/legacy work just to locate the runfile).
 //
-// Honors a non-empty TASK_ORCHESTRATOR_HOME override (dev / tests / CI);
-// otherwise the macOS Application Support location. Kept in lockstep with
-// boot/home.ts so the CLI's runfile lands in the SAME home the server uses.
+// Delegates to storage-paths' resolver — THE single source of truth — so the
+// server boot, the CLI runfile, and db/client all resolve the home identically
+// (default, env override, AND tilde expansion). That is what makes the one
+// global DB reachable from any CWD a structural guarantee, not a boot-ordering
+// accident.
 
-import { homedir } from 'os';
-import { join } from 'path';
+import { resolveOrchestratorHomePathFromEnv } from '../storage-paths';
 
 export function resolveAppHome(
   env: Record<string, string | undefined> = process.env,
   osHome?: string
 ): string {
-  const configured = env.TASK_ORCHESTRATOR_HOME?.trim();
-  if (configured) {
-    return configured;
-  }
-  return join(
-    osHome ?? homedir(),
-    'Library',
-    'Application Support',
-    'Task Orchestrator'
+  return resolveOrchestratorHomePathFromEnv(
+    { TASK_ORCHESTRATOR_HOME: env.TASK_ORCHESTRATOR_HOME, HOME: env.HOME },
+    osHome
   );
 }
