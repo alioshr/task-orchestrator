@@ -6,7 +6,7 @@
  *     the next pipeline state, auto-unblocks dependents on CLOSED, and runs
  *     parent-feature side-effects when a task transitions.
  */
-import { getNextState, isTerminal, getPipelinePosition, EXIT_STATE } from '../config';
+import { getNextState, isTerminal, getPipelinePosition, isValidState, EXIT_STATE } from '../config';
 import { queryOne, queryAll, execute, now, ok, err } from '../repos/base';
 import { transaction } from '../db/client';
 import { parseJsonArray, getTable, autoUnblock } from './pipeline-helpers';
@@ -90,6 +90,55 @@ function checkFeatureSideEffects(
   return {};
 }
 
+interface TransitionSideEffects {
+  messages: string[];
+  unblockedEntities?: Array<{ id: string; type: 'task' | 'feature' }>;
+  featureTransitionMsg?: string;
+  featureUnblockedEntities?: Array<{ id: string; type: 'task' | 'feature' }>;
+}
+
+/**
+ * The side-effect core SHARED by advanceEntity (forward one step) and
+ * moveEntity (freeform human move). Run AFTER the status UPDATE, inside the
+ * same transaction: on reaching a non-exit terminal state, auto-unblock
+ * dependents; for a task with a parent feature, run the feature roll-up. Both
+ * callers go through here so a human move behaves exactly like an agent advance
+ * — the logic is extracted, never forked.
+ */
+function applyTransitionSideEffects(
+  containerType: 'task' | 'feature',
+  id: string,
+  featureId: string | null | undefined,
+  oldStatus: string,
+  newStatus: string
+): TransitionSideEffects {
+  const messages: string[] = [];
+  let unblockedEntities: Array<{ id: string; type: 'task' | 'feature' }> | undefined;
+  let featureTransitionMsg: string | undefined;
+  let featureUnblockedEntities: Array<{ id: string; type: 'task' | 'feature' }> | undefined;
+
+  if (isTerminal(containerType, newStatus) && newStatus !== EXIT_STATE) {
+    unblockedEntities = autoUnblock(id);
+    if (unblockedEntities.length > 0) {
+      messages.push(`Auto-unblocked ${unblockedEntities.length} dependent(s).`);
+    }
+  }
+
+  if (containerType === 'task' && featureId) {
+    const sideEffects = checkFeatureSideEffects(id, featureId, oldStatus, newStatus);
+    if (sideEffects.featureTransition) {
+      featureTransitionMsg = sideEffects.featureTransition;
+      messages.push(featureTransitionMsg);
+    }
+    if (sideEffects.featureUnblocked) {
+      featureUnblockedEntities = sideEffects.featureUnblocked;
+      messages.push(`Feature auto-unblocked ${featureUnblockedEntities.length} dependent(s).`);
+    }
+  }
+
+  return { messages, unblockedEntities, featureTransitionMsg, featureUnblockedEntities };
+}
+
 export interface AdvanceOutcome {
   entity: Record<string, unknown>;
   oldStatus: string;
@@ -158,29 +207,13 @@ export function advanceEntity(params: {
         [nextState, timestamp, id]
       );
 
-      const messages: string[] = [];
-      let unblockedEntities: Array<{ id: string; type: 'task' | 'feature' }> | undefined;
-      let featureTransitionMsg: string | undefined;
-      let featureUnblockedEntities: Array<{ id: string; type: 'task' | 'feature' }> | undefined;
-
-      if (isTerminal(containerType, nextState) && nextState !== EXIT_STATE) {
-        unblockedEntities = autoUnblock(id);
-        if (unblockedEntities.length > 0) {
-          messages.push(`Auto-unblocked ${unblockedEntities.length} dependent(s).`);
-        }
-      }
-
-      if (containerType === 'task' && entity.feature_id) {
-        const sideEffects = checkFeatureSideEffects(id, entity.feature_id, oldStatus, nextState);
-        if (sideEffects.featureTransition) {
-          featureTransitionMsg = sideEffects.featureTransition;
-          messages.push(featureTransitionMsg);
-        }
-        if (sideEffects.featureUnblocked) {
-          featureUnblockedEntities = sideEffects.featureUnblocked;
-          messages.push(`Feature auto-unblocked ${featureUnblockedEntities.length} dependent(s).`);
-        }
-      }
+      const sideEffects = applyTransitionSideEffects(
+        containerType,
+        id,
+        entity.feature_id,
+        oldStatus,
+        nextState
+      );
 
       const updated = queryOne<Record<string, unknown>>(
         `SELECT * FROM ${table} WHERE id = ?`,
@@ -193,10 +226,122 @@ export function advanceEntity(params: {
         oldStatus,
         newStatus: nextState,
         pipelinePosition: getPipelinePosition(containerType, nextState),
-        messages,
-        unblockedEntities,
-        featureTransitionMsg,
-        featureUnblockedEntities,
+        messages: sideEffects.messages,
+        unblockedEntities: sideEffects.unblockedEntities,
+        featureTransitionMsg: sideEffects.featureTransitionMsg,
+        featureUnblockedEntities: sideEffects.featureUnblockedEntities,
+      };
+    });
+
+    if ('error' in result) {
+      return err(result.error!, result.code);
+    }
+
+    return ok({
+      entity: result.entity,
+      oldStatus: result.oldStatus,
+      newStatus: result.newStatus,
+      pipelinePosition: result.pipelinePosition,
+      messages: result.messages,
+      unblockedEntities: result.unblockedEntities,
+      featureTransitionMsg: result.featureTransitionMsg,
+      featureUnblockedEntities: result.featureUnblockedEntities,
+    });
+  } catch (error: any) {
+    return err(error?.message || 'Internal error', 'INTERNAL_ERROR');
+  }
+}
+
+// ============================================================================
+// moveEntity — the human (TUI/GUI) freeform transition.
+// ============================================================================
+
+/**
+ * Unlike advanceEntity, moveEntity has NO forward-only / terminal / blocked
+ * guards: a person can move a card to ANY valid state — skip steps, reopen a
+ * terminal one, or move it while blocked (an explicit human override). It still
+ * version-checks and runs the SAME side-effect core (applyTransitionSideEffects),
+ * so a human move auto-unblocks dependents and rolls the parent feature up
+ * exactly like an agent advance. A move to the current state is an idempotent
+ * no-op (no write, no side effects).
+ */
+export function moveEntity(params: {
+  containerType: 'task' | 'feature';
+  id: string;
+  version: number;
+  targetStatus: string;
+}): Result<AdvanceOutcome> {
+  try {
+    const { containerType, id, version, targetStatus } = params;
+    const table = getTable(containerType);
+
+    if (!isValidState(containerType, targetStatus)) {
+      return err(
+        `Invalid target state '${targetStatus}' for ${containerType}`,
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const result = transaction(() => {
+      const entity = queryOne<EntityRow>(
+        `SELECT id, status, blocked_by, blocked_reason, related_to, version${containerType === 'task' ? ', feature_id' : ''} FROM ${table} WHERE id = ?`,
+        [id]
+      );
+
+      if (!entity) {
+        return { error: `${containerType} not found: ${id}`, code: 'NOT_FOUND' as const };
+      }
+      if (entity.version !== version) {
+        return {
+          error: `Version conflict: expected ${version}, found ${entity.version}`,
+          code: 'CONFLICT' as const,
+        };
+      }
+
+      const oldStatus = entity.status;
+
+      // Idempotent no-op: moving to the current state writes nothing.
+      if (oldStatus === targetStatus) {
+        const same = queryOne<Record<string, unknown>>(`SELECT * FROM ${table} WHERE id = ?`, [id]);
+        return {
+          success: true as const,
+          entity: same!,
+          oldStatus,
+          newStatus: targetStatus,
+          pipelinePosition: getPipelinePosition(containerType, targetStatus),
+          messages: [] as string[],
+          unblockedEntities: undefined,
+          featureTransitionMsg: undefined,
+          featureUnblockedEntities: undefined,
+        };
+      }
+
+      const timestamp = now();
+      execute(
+        `UPDATE ${table} SET status = ?, version = version + 1, modified_at = ? WHERE id = ?`,
+        [targetStatus, timestamp, id]
+      );
+
+      const sideEffects = applyTransitionSideEffects(
+        containerType,
+        id,
+        entity.feature_id,
+        oldStatus,
+        targetStatus
+      );
+
+      const updated = queryOne<Record<string, unknown>>(`SELECT * FROM ${table} WHERE id = ?`, [id]);
+
+      return {
+        success: true as const,
+        entity: updated!,
+        oldStatus,
+        newStatus: targetStatus,
+        pipelinePosition: getPipelinePosition(containerType, targetStatus),
+        messages: sideEffects.messages,
+        unblockedEntities: sideEffects.unblockedEntities,
+        featureTransitionMsg: sideEffects.featureTransitionMsg,
+        featureUnblockedEntities: sideEffects.featureUnblockedEntities,
       };
     });
 

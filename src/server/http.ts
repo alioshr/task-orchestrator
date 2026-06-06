@@ -38,6 +38,7 @@ import { nextTask } from '../agent/next-task';
 import { taskContext } from '../agent/task-context';
 import { startTask, completeTask, blockTask } from '../agent/lifecycle';
 import { projectBoard } from '../ui/board';
+import { moveEntityHandler } from '../ui/move';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
 
@@ -232,6 +233,25 @@ export function buildFetchHandler(): (
       }
 
       if (req.method === 'POST') {
+        // Human-client freeform move (TUI + GUI).
+        const taskMove = url.pathname.match(/^\/ui\/tasks\/([^/]+)\/moveTo$/);
+        const featureMove = url.pathname.match(/^\/ui\/features\/([^/]+)\/moveTo$/);
+        if (taskMove || featureMove) {
+          let parsed: unknown;
+          try { parsed = await req.json(); }
+          catch {
+            return json(422, {
+              success: false,
+              code: 'MISSING_FIELD',
+              error: 'request body is not valid JSON',
+            });
+          }
+          const containerType = taskMove ? 'task' : 'feature';
+          const moveId = (taskMove ?? featureMove)![1]!;
+          const { status, body } = moveEntityHandler(containerType, moveId, parsed);
+          return json(status, body);
+        }
+
         const lifecycleMatch = url.pathname.match(/^\/agent\/tasks\/([^/]+)\/(start|complete|block)$/);
         if (lifecycleMatch) {
           const taskId = lifecycleMatch[1]!;
