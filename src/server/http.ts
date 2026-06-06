@@ -39,6 +39,7 @@ import { taskContext } from '../agent/task-context';
 import { startTask, completeTask, blockTask } from '../agent/lifecycle';
 import { projectBoard } from '../ui/board';
 import { moveEntityHandler } from '../ui/move';
+import { editTaskHandler } from '../ui/edit';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
 
@@ -228,6 +229,23 @@ export function buildFetchHandler(): (
         const boardMatch = url.pathname.match(/^\/ui\/projects\/([^/]+)\/board$/);
         if (boardMatch) {
           const { status, body } = projectBoard(boardMatch[1]);
+          return json(status, body);
+        }
+      }
+
+      if (req.method === 'PATCH') {
+        const taskEdit = url.pathname.match(/^\/ui\/tasks\/([^/]+)$/);
+        if (taskEdit) {
+          let parsed: unknown;
+          try { parsed = await req.json(); }
+          catch {
+            return json(422, {
+              success: false,
+              code: 'MISSING_FIELD',
+              error: 'request body is not valid JSON',
+            });
+          }
+          const { status, body } = editTaskHandler(taskEdit[1]!, parsed);
           return json(status, body);
         }
       }
