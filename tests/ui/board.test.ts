@@ -3,7 +3,7 @@ import { createProject } from '../../src/repos/projects';
 import { createFeature } from '../../src/repos/features';
 import { createTask } from '../../src/repos/tasks';
 import { Priority } from '../../src/domain/types';
-import { projectBoard } from '../../src/ui/board';
+import { projectBoard, projectsList } from '../../src/ui/board';
 
 // Shared human-client read: a project's whole board (features each with their
 // tasks) in ONE call. Runs against the real migrated temp DB; scoped to the
@@ -53,5 +53,18 @@ describe('projectBoard', () => {
     const res = projectBoard('');
     expect(res.status).toBe(422);
     expect(res.body.success).toBe(false);
+  });
+});
+
+describe('projectsList', () => {
+  it('lists projects as {id, name}', () => {
+    const { projectId } = seedBoard();
+    const res = projectsList();
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    if (res.body.success) {
+      expect(res.body.data.projects.some((p) => p.id === projectId)).toBe(true);
+      expect(res.body.data.projects.every((p) => typeof p.name === 'string')).toBe(true);
+    }
   });
 });

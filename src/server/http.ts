@@ -37,7 +37,7 @@ import { createProjectHandler } from '../agent/create-project';
 import { nextTask } from '../agent/next-task';
 import { taskContext } from '../agent/task-context';
 import { startTask, completeTask, blockTask } from '../agent/lifecycle';
-import { projectBoard } from '../ui/board';
+import { projectBoard, projectsList } from '../ui/board';
 import { moveEntityHandler } from '../ui/move';
 import { editTaskHandler } from '../ui/edit';
 
@@ -216,6 +216,11 @@ export function buildFetchHandler(): (
 
       if (req.method === 'GET' && url.pathname === '/agent/tasks/next') {
         const { status, body } = nextTask(url.searchParams.get('projectId'));
+        return json(status, body);
+      }
+
+      if (req.method === 'GET' && url.pathname === '/ui/projects') {
+        const { status, body } = projectsList();
         return json(status, body);
       }
 

@@ -47,6 +47,9 @@ Tasks:
   orchestrator task complete <id>
   orchestrator task block <id> --reason "why"
 
+Interactive:
+  orchestrator tui [--project <id>]    keyboard-driven board (starts the daemon)
+
 Output is JSON on stdout (add --pretty); human status lines go to stderr.
 Exit codes: 0 ok, 2 usage, 3 daemon-down, 4 API error.`;
 
@@ -98,6 +101,17 @@ async function main(): Promise<void> {
   // Hidden internal: run the server in the foreground (what `start` spawns).
   if (argv[0] === '__serve') {
     await import('../server/main');
+    return;
+  }
+
+  // Interactive TUI — lazy-imported so non-TUI commands never load Ink/React.
+  if (argv[0] === 'tui') {
+    const { positionals: _p, flags } = parseArgv(argv.slice(1));
+    const { runTui } = await import('../tui/run');
+    await runTui({
+      projectId: typeof flags.project === 'string' ? flags.project : undefined,
+      port: typeof flags.port === 'string' ? Number(flags.port) : undefined,
+    });
     return;
   }
 

@@ -5,7 +5,7 @@
 // Returns { status, body } with the standard envelope; src/server/http.ts maps
 // it straight onto the HTTP response.
 
-import { getProject } from '../repos/projects';
+import { getProject, searchProjects } from '../repos/projects';
 import { searchFeatures } from '../repos/features';
 import { searchTasks } from '../repos/tasks';
 import type { Feature, Task } from '../domain/types';
@@ -25,6 +25,22 @@ export type BoardResponse =
 
 function fail(status: number, code: string, error: string): BoardResponse {
   return { status, body: { success: false, code, error } };
+}
+
+export type ProjectsListResponse =
+  | { status: number; body: { success: true; data: { projects: Array<{ id: string; name: string }> } } }
+  | { status: number; body: { success: false; code: string; error: string } };
+
+/** GET /ui/projects — every project (id + name), for the TUI/GUI picker. */
+export function projectsList(): ProjectsListResponse {
+  const res = searchProjects({ limit: 1000 });
+  if (!res.success) {
+    return { status: 500, body: { success: false, code: 'INTERNAL', error: res.error } };
+  }
+  return {
+    status: 200,
+    body: { success: true, data: { projects: res.data.map((p) => ({ id: p.id, name: p.name })) } },
+  };
 }
 
 export function projectBoard(projectId: string | null | undefined): BoardResponse {

@@ -1,0 +1,39 @@
+import React from 'react';
+import { render } from 'ink';
+import { resolveAppHome } from '../boot/app-home';
+import { startDaemon } from '../cli/daemon';
+import { httpTuiClient } from './client';
+import { App } from './App';
+
+// `orchestrator tui` entry. Interactive, so it ensures the daemon is up (starts
+// it if needed) and then renders against the one global instance.
+
+export async function runTui(opts: { projectId?: string; port?: number } = {}): Promise<void> {
+  const home = resolveAppHome();
+  const port = opts.port ?? (Number(process.env.PORT) || 3000);
+
+  await startDaemon(home, port);
+  const client = httpTuiClient(home);
+
+  const projects = await client.listProjects();
+  let projectId = opts.projectId;
+  let projectName = projectId ?? '';
+
+  if (!projectId) {
+    if (projects.length === 0) {
+      console.error(
+        'No projects yet. Create one:\n  orchestrator project create --name <name> --summary <summary>'
+      );
+      process.exit(1);
+    }
+    projectId = projects[0]!.id;
+    projectName = projects[0]!.name;
+  } else {
+    projectName = projects.find((p) => p.id === projectId)?.name ?? projectId;
+  }
+
+  const { waitUntilExit } = render(
+    <App client={client} projectId={projectId} projectName={projectName} />
+  );
+  await waitUntilExit();
+}
