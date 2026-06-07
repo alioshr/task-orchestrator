@@ -105,9 +105,22 @@ async function main(): Promise<void> {
   }
 
   // Interactive TUI — lazy-imported so non-TUI commands never load Ink/React.
+  // The TUI (and its ink/react deps) ships ONLY in the compiled binary; the npm
+  // package excludes src/tui and lists ink/react as devDependencies. So from an
+  // npm install this import fails — surface a clear message instead of a raw
+  // module-not-found stack.
   if (argv[0] === 'tui') {
     const { positionals: _p, flags } = parseArgv(argv.slice(1));
-    const { runTui } = await import('../tui/run');
+    let runTui: (typeof import('../tui/run'))['runTui'];
+    try {
+      ({ runTui } = await import('../tui/run'));
+    } catch {
+      console.error(
+        'The interactive TUI is only available in the compiled `orchestrator` binary.\n' +
+          'Build it with `bun run build:binary`, or run from a source checkout with ink/react installed.'
+      );
+      process.exit(ExitCode.USAGE);
+    }
     await runTui({
       projectId: typeof flags.project === 'string' ? flags.project : undefined,
       port: typeof flags.port === 'string' ? Number(flags.port) : undefined,
