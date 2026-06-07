@@ -1,8 +1,7 @@
 """The live right-hand pane of the master-detail board.
 
-Unlike the old pushed DetailScreen, this widget stays mounted and re-renders in
-place as the board cursor moves. `show(detail, kind)` swaps its contents; with no
-detail it shows a placeholder.
+This widget stays mounted and re-renders in place as the board cursor moves —
+`show(detail, kind)` swaps its contents; with no detail it shows a placeholder.
 """
 
 from __future__ import annotations
