@@ -116,10 +116,28 @@ export interface PaginationParams {
   offset?: number;
 }
 
+// Coerce a pagination value to a safe, finite, non-negative integer. The clause
+// is string-interpolated into SQL, and TypeScript's `number` typing does not bind
+// runtime JS callers — so a non-integer, negative, NaN, or even string value could
+// otherwise reach the query. Clamp it here, the single chokepoint.
+function toPageInt(value: number | undefined, fallback: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.floor(n));
+}
+
 export function buildPaginationClause(params: PaginationParams): string {
-  const limit = params.limit ?? 20;
-  const offset = params.offset ?? 0;
+  const limit = toPageInt(params.limit, 20);
+  const offset = toPageInt(params.offset, 0);
   return ` LIMIT ${limit} OFFSET ${offset}`;
+}
+
+// Normalize an externally-supplied entity id to the dashless, lowercase form the
+// DB stores (generateId produces 32-hex dashless ids). Callers at the HTTP/agent
+// edge accept both dashed RFC-4122 and dashless shapes; without this a dashed id
+// would query against dashless rows and spuriously miss (NOT_FOUND / NO_READY).
+export function normalizeUuid(id: string): string {
+  return id.replace(/-/g, '').toLowerCase();
 }
 
 // --- Count helper ---

@@ -43,3 +43,7 @@ data/
 # SQLite WAL files
 *.db-shm
 *.db-wal
+
+# Local app home (config/db); never commit — config schema is versioned and a
+# stale one breaks startup when TASK_ORCHESTRATOR_HOME points here.
+.taskorchestrator/

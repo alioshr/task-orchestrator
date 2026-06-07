@@ -21,6 +21,7 @@ import {
   type BlockOutcome,
 } from '../services/lifecycle';
 import { getTask } from '../repos/tasks';
+import { normalizeUuid } from '../repos/base';
 import type { Result } from '../domain/types';
 import { mapBeFailure } from './adapter';
 
@@ -104,19 +105,19 @@ function advanceResponse(taskId: string): LifecycleResponse {
 export function startTask(taskId: string): LifecycleResponse {
   const guard = validateId(taskId);
   if (guard) return guard;
-  return advanceResponse(taskId.trim());
+  return advanceResponse(normalizeUuid(taskId));
 }
 
 export function completeTask(taskId: string): LifecycleResponse {
   const guard = validateId(taskId);
   if (guard) return guard;
-  return advanceResponse(taskId.trim());
+  return advanceResponse(normalizeUuid(taskId));
 }
 
 export function blockTask(taskId: string, parsedBody: unknown): LifecycleResponse {
   const guard = validateId(taskId);
   if (guard) return guard;
-  const id = taskId.trim();
+  const id = normalizeUuid(taskId);
 
   if (parsedBody === null || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
     return fail(422, 'MISSING_FIELD', 'request body must be a JSON object');

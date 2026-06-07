@@ -54,6 +54,17 @@ test('POST /start on NEW task -> 200 task.status=ACTIVE, version bumped (no vers
   expect(body.data.transition).toEqual({ from: 'NEW', to: 'ACTIVE' });
 });
 
+test('POST /start accepts a dashed task id by normalizing it to the dashless DB id', async () => {
+  const { taskId } = mkProjectFeatureTask();
+  const dashed = `${taskId.slice(0, 8)}-${taskId.slice(8, 12)}-${taskId.slice(12, 16)}-${taskId.slice(16, 20)}-${taskId.slice(20, 32)}`;
+  const res = await handler(lifecycleReq(dashed, 'start'));
+  expect(res.status).toBe(200);
+  const body = await readJson(res);
+  expect(body.success).toBe(true);
+  expect(body.data.task.id).toBe(taskId);
+  expect(body.data.task.status).toBe('ACTIVE');
+});
+
 test('POST /complete on ACTIVE task -> 200 task.status=CLOSED', async () => {
   const { taskId } = mkProjectFeatureTask();
   await handler(lifecycleReq(taskId, 'start'));

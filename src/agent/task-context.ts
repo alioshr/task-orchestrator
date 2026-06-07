@@ -18,7 +18,7 @@ import { getFeature } from '../repos/features';
 import { getProject } from '../repos/projects';
 import { getSections } from '../repos/sections';
 import { findAffectedDependents } from '../services/pipeline-helpers';
-import { queryOne } from '../repos/base';
+import { queryOne, normalizeUuid } from '../repos/base';
 import { EntityType } from '../domain/types';
 import type { Section } from '../domain/types';
 import { mapBeFailure } from './adapter';
@@ -96,7 +96,7 @@ export function taskContext(taskId: string | null | undefined): TaskContextRespo
     };
   }
 
-  const taskRes = getTask(id);
+  const taskRes = getTask(normalizeUuid(id));
   if (!taskRes.success) {
     const mapped = mapBeFailure({ beCode: taskRes.code, beError: taskRes.error });
     return {

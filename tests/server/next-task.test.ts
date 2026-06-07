@@ -66,6 +66,22 @@ test('ready task -> 200 { task: { id, title, status, priority, ... } } in clean 
   expect(body.data.task.project_id).toBeUndefined();
 });
 
+test('accepts a dashed UUID projectId by normalizing it to the dashless DB id', async () => {
+  const projectId = mkProject(); // dashless 32-hex
+  const featureId = mkFeature(projectId);
+  const taskId = mkTask(featureId, { title: uniq('dash'), priority: Priority.HIGH });
+
+  // Re-dash the stored id into RFC-4122 8-4-4-4-12 form, as a client might paste it.
+  const dashed = `${projectId.slice(0, 8)}-${projectId.slice(8, 12)}-${projectId.slice(12, 16)}-${projectId.slice(16, 20)}-${projectId.slice(20, 32)}`;
+  expect(dashed).toContain('-');
+
+  const res = await handler(nextReq(`?projectId=${encodeURIComponent(dashed)}`));
+  expect(res.status).toBe(200);
+  const body = await readJson(res);
+  expect(body.success).toBe(true);
+  expect(body.data.task?.id).toBe(taskId);
+});
+
 test('no ready task -> 200 { task: null, reason: "NO_READY_TASK" }', async () => {
   const projectId = mkProject();
   const res = await handler(nextReq(`?projectId=${encodeURIComponent(projectId)}`));

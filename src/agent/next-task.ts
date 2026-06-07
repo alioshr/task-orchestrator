@@ -13,6 +13,7 @@
  * come from GET /agent/tasks/:id/context.
  */
 import { getNextTask, type TaskRow } from '../services/selection';
+import { normalizeUuid } from '../repos/base';
 import { mapBeFailure } from './adapter';
 
 export interface NextTaskResponse {
@@ -75,7 +76,7 @@ export function nextTask(projectId: string | null | undefined): NextTaskResponse
     };
   }
 
-  const res = getNextTask({ projectId: trimmed });
+  const res = getNextTask({ projectId: normalizeUuid(trimmed) });
   if (!res.success) {
     const mapped = mapBeFailure({ beCode: res.code, beError: res.error });
     return {
