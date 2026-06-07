@@ -1,22 +1,36 @@
-"""Read-only board + quick mutations.
+"""Master-detail board: a left Tree of features/tasks, a right pane that re-renders
+the highlighted card's sections live as the cursor moves.
 
-Features are top-level nodes, their tasks nested beneath. Selecting a node opens
-its detail (sections). Single keys quick-move (a/x/w/N) or revert (b) the node
-under the cursor, then reload from the daemon.
+Features are top-level nodes, their tasks nested beneath. Single keys quick-move
+(a/x/w/N) or revert (b) the node under the cursor, then reload from the daemon.
 """
 
 from __future__ import annotations
 
 from textual.app import ComposeResult
+from textual.containers import Horizontal
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Tree
 
 from ..card import build_card, parse_card
+from ..detail_pane import DetailPane
 from ..view import feature_label, task_label
-from .detail import DetailScreen
 
 
 class BoardScreen(Screen):
+    CSS = """
+    BoardScreen Horizontal { height: 1fr; }
+    BoardScreen Tree { width: 2fr; }
+    BoardScreen DetailPane {
+        width: 3fr;
+        border: round $secondary;
+        border-title-color: $secondary;
+        background: $surface;
+        padding: 0 1;
+        margin: 1 1 1 0;
+    }
+    """
+
     BINDINGS = [
         ("q", "app.quit", "Quit"),
         ("e", "edit", "Edit"),
@@ -35,12 +49,17 @@ class BoardScreen(Screen):
         self._client = client
 
     def compose(self) -> ComposeResult:
-        tree: Tree = Tree(self._board.get("project", {}).get("name", "Board"))
-        tree.border_title = self._board.get("project", {}).get("name", "Board")
+        name = self._board.get("project", {}).get("name", "Board")
+        tree: Tree = Tree(name)
+        tree.border_title = name
         tree.show_root = False
         self._populate(tree)
+        pane = DetailPane()
+        pane.border_title = "Detail"
         yield Header()
-        yield tree
+        with Horizontal():
+            yield tree
+            yield pane
         yield Footer()
 
     def _populate(self, tree: Tree) -> None:
@@ -71,15 +90,20 @@ class BoardScreen(Screen):
         tree.clear()
         self._populate(tree)
 
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
+        self._show_detail(event.node.data)
+
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
-        data = event.node.data
+        self._show_detail(event.node.data)
+
+    def _show_detail(self, data: dict | None) -> None:
         if not data:
             return
         if data["kind"] == "task":
             detail = self._client.task_detail(data["id"])
         else:
             detail = self._client.feature_detail(data["id"])
-        self.app.push_screen(DetailScreen(detail, data["kind"]))
+        self.query_one(DetailPane).show(detail, data["kind"])
 
     def action_quick_move(self, status: str) -> None:
         data = self._cursor_data()

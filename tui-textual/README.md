@@ -38,11 +38,14 @@ uv run pytest
 
 ## Keys
 
-On the board: `enter` open detail · `e` edit card ($EDITOR) · `a`/`x`/`w`/`N`
-quick-move · `b` revert · `q` quit. In detail: `esc`/`q`/`h` back.
+Master-detail board: move the cursor and the right pane re-renders the
+highlighted card's sections live. `e` edit card ($EDITOR) · `n` new feature ·
+`+` new task · `a`/`x`/`w`/`N` quick-move · `b` revert · `q` quit · `^p` command
+palette.
 
 ## Status
 
-Picker → board (Kanagawa Lotus theme, status/priority badges) · detail view
-(sections as Markdown) · quick-move + revert · edit card via $EDITOR. Granular
-create (one feature/task) is the remaining gap vs the Ink TUI.
+Beyond Ink parity. A live **master-detail** layout (left Tree, right pane that
+follows the cursor) replaces screen-stacking: picker → board (Kanagawa Lotus
+theme, status/priority badges) · sections render as Markdown in place ·
+quick-move + revert · edit card and granular create via $EDITOR.

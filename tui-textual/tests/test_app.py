@@ -1,8 +1,8 @@
 from textual.widgets import ListItem, ListView
 
 from orchestrator_tui.app import OrchestratorTUI
+from orchestrator_tui.detail_pane import DetailPane
 from orchestrator_tui.screens.board import BoardScreen
-from orchestrator_tui.screens.detail import DetailScreen
 from orchestrator_tui.screens.picker import PickerScreen
 
 BOARD = {
@@ -108,17 +108,20 @@ async def test_picker_lists_projects_and_opens_selected_board():
         assert client.boarded == ["q"]
 
 
-async def test_selecting_a_task_on_the_board_opens_its_detail():
+async def test_highlighting_a_task_shows_its_detail_in_the_pane():
     client = StubClient([])
     app = OrchestratorTUI(client=client, project_id="p")
     async with app.run_test() as pilot:
         assert isinstance(app.screen, BoardScreen)
         await pilot.press("down")  # land cursor on the feature (line 0)
         await pilot.press("down")  # move to its task leaf (line 1)
-        await pilot.press("enter")  # select the task
         await pilot.pause()
-        assert isinstance(app.screen, DetailScreen)
+        # master-detail: no screen push — the detail renders in place
+        assert isinstance(app.screen, BoardScreen)
         assert ("task", "t1") in client.detailed
+        pane = app.screen.query_one(DetailPane)
+        section_titles = [str(s.render()) for s in pane.query(".section-title")]
+        assert "Plan" in section_titles
 
 
 async def test_quick_move_sends_move_with_version_and_reloads_board():

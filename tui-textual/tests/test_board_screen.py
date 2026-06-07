@@ -1,6 +1,7 @@
 from textual.app import App
 from textual.widgets import Tree
 
+from orchestrator_tui.detail_pane import DetailPane
 from orchestrator_tui.screens.board import BoardScreen
 
 BOARD = {
@@ -23,10 +24,16 @@ BOARD = {
 
 class StubClient:
     def task_detail(self, task_id):
-        return {"task": {"id": task_id}, "sections": []}
+        return {
+            "task": {"id": task_id, "title": f"task-{task_id}"},
+            "sections": [{"title": f"SEC-{task_id}", "content": "x"}],
+        }
 
     def feature_detail(self, feature_id):
-        return {"feature": {"id": feature_id}, "sections": []}
+        return {
+            "feature": {"id": feature_id, "name": f"feat-{feature_id}"},
+            "sections": [{"title": f"FSEC-{feature_id}", "content": "x"}],
+        }
 
 
 class Harness(App):
@@ -49,3 +56,19 @@ async def test_board_screen_renders_features_and_their_tasks():
         task_labels = [str(t.label) for n in tree.root.children for t in n.children]
         assert any("Login" in t for t in task_labels)
         assert any("Logout" in t for t in task_labels)
+
+
+async def test_highlighting_a_node_updates_the_detail_pane():
+    app = Harness(BOARD)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        tree = app.screen.query_one(Tree)
+        await pilot.press("down")
+        await pilot.pause()
+        await pilot.press("down")
+        await pilot.pause()
+        node = tree.cursor_node
+        assert node is not None and node.data["kind"] == "task"
+        pane = app.screen.query_one(DetailPane)
+        section_titles = [str(s.render()) for s in pane.query(".section-title")]
+        assert f"SEC-{node.data['id']}" in section_titles
