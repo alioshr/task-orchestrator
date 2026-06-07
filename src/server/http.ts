@@ -40,6 +40,7 @@ import { startTask, completeTask, blockTask } from '../agent/lifecycle';
 import { projectBoard, projectsList } from '../ui/board';
 import { moveEntityHandler } from '../ui/move';
 import { editTaskHandler } from '../ui/edit';
+import { taskDetail } from '../ui/detail';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
 
@@ -234,6 +235,12 @@ export function buildFetchHandler(): (
         const boardMatch = url.pathname.match(/^\/ui\/projects\/([^/]+)\/board$/);
         if (boardMatch) {
           const { status, body } = projectBoard(boardMatch[1]);
+          return json(status, body);
+        }
+        // Human-client task detail (task + sections).
+        const detailMatch = url.pathname.match(/^\/ui\/tasks\/([^/]+)$/);
+        if (detailMatch) {
+          const { status, body } = taskDetail(detailMatch[1]!);
           return json(status, body);
         }
       }

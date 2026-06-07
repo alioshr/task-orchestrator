@@ -22,6 +22,10 @@ function makeClient(over: Partial<TuiClient> = {}): TuiClient {
   return {
     listProjects: async () => [{ id: 'p', name: 'Proj' }],
     fetchBoard: async () => board,
+    fetchTaskDetail: async (id) => ({
+      task: { id, title: 'Login', status: 'NEW', priority: 'HIGH', version: 1, summary: 'log in' },
+      sections: [{ title: 'Implementation Plan', usageDescription: 'how', content: 'plan body', ordinal: 0 }],
+    }),
     move: async () => {},
     editTask: async () => {},
     ...over,
@@ -67,6 +71,24 @@ describe('App', () => {
 
     expect(lastFrame()).toContain('Billing');
     expect(lastFrame()).not.toContain('Auth');
+  });
+
+  it('opens a task detail (with sections) on l, and h returns to the board', async () => {
+    const { lastFrame, stdin } = render(<App client={makeClient()} projectId="p" projectName="Proj" />);
+    await tick();
+    stdin.write('l'); // expand feature
+    await tick();
+    stdin.write('j'); // select the task
+    await tick();
+    stdin.write('l'); // open detail
+    await tick();
+    expect(lastFrame()).toContain('Implementation Plan');
+    expect(lastFrame()).toContain('plan body');
+
+    stdin.write('h'); // back to board
+    await tick();
+    expect(lastFrame()).not.toContain('plan body');
+    expect(lastFrame()).toContain('Auth');
   });
 
   it('quick-moves the selected task through the client', async () => {

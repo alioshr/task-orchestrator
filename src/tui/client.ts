@@ -10,9 +10,32 @@ export interface ProjectRef {
   name: string;
 }
 
+export interface DetailSection {
+  title: string;
+  usageDescription: string;
+  content: string;
+  ordinal: number;
+}
+
+export interface TaskDetail {
+  task: {
+    id: string;
+    title: string;
+    status: string;
+    priority: string;
+    summary?: string;
+    description?: string | null;
+    complexity?: number;
+    version: number;
+    blockedBy?: string[];
+  };
+  sections: DetailSection[];
+}
+
 export interface TuiClient {
   listProjects(): Promise<ProjectRef[]>;
   fetchBoard(projectId: string): Promise<BoardLike>;
+  fetchTaskDetail(id: string): Promise<TaskDetail>;
   move(kind: 'task' | 'feature', id: string, targetStatus: string, version: number): Promise<void>;
   editTask(id: string, fields: Record<string, unknown>, version: number): Promise<void>;
 }
@@ -25,6 +48,9 @@ export function httpTuiClient(home: string): TuiClient {
     },
     async fetchBoard(projectId) {
       return (await request(home, `/ui/projects/${encodeURIComponent(projectId)}/board`)) as BoardLike;
+    },
+    async fetchTaskDetail(id) {
+      return (await request(home, `/ui/tasks/${encodeURIComponent(id)}`)) as TaskDetail;
     },
     async move(kind, id, targetStatus, version) {
       const path = kind === 'task' ? `/ui/tasks/${id}/moveTo` : `/ui/features/${id}/moveTo`;

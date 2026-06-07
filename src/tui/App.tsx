@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Box, Text, useApp, useInput, useStdin } from 'ink';
 import { BoardView } from './components/BoardView';
+import { DetailView } from './components/DetailView';
 import { buildRows, filterBoard, type BoardLike, type BoardTask } from './view-model';
 import { cardToYaml, parseCardYaml } from './card-yaml';
 import { editInEditor } from './editor';
-import type { TuiClient } from './client';
+import type { TaskDetail, TuiClient } from './client';
 
 function findTask(board: BoardLike, id: string): BoardTask | undefined {
   for (const feature of board.features) {
@@ -58,8 +59,20 @@ export function App({ client, projectId, projectName }: AppProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [message, setMessage] = useState('');
-  const [mode, setMode] = useState<'board' | 'filter'>('board');
+  const [mode, setMode] = useState<'board' | 'filter' | 'detail'>('board');
   const [filterQuery, setFilterQuery] = useState('');
+  const [detail, setDetail] = useState<TaskDetail | null>(null);
+
+  const openDetail = async (taskId: string) => {
+    setMode('detail');
+    setDetail(null);
+    try {
+      setDetail(await client.fetchTaskDetail(taskId));
+    } catch (e) {
+      setMode('board');
+      setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
 
   const editTaskCard = async (taskId: string) => {
     if (!board) return;
@@ -143,6 +156,20 @@ export function App({ client, projectId, projectName }: AppProps) {
       return;
     }
 
+    // Detail view: a focused read of one card's sections.
+    if (mode === 'detail') {
+      if (input === 'q' || input === 'h' || key.escape || key.leftArrow) {
+        setMode('board');
+        return;
+      }
+      if (input === 'e' && detail) {
+        const taskId = detail.task.id;
+        void editTaskCard(taskId).then(() => openDetail(taskId));
+        return;
+      }
+      return;
+    }
+
     if (input === 'q' || (key.ctrl && input === 'c')) {
       exit();
       return;
@@ -169,6 +196,11 @@ export function App({ client, projectId, projectName }: AppProps) {
 
     if (input === 'l' || key.return || key.rightArrow) {
       if (selected.kind === 'feature') toggleExpand(selected.id);
+      else void openDetail(selected.id);
+      return;
+    }
+    if (input === 'o') {
+      if (selected.kind === 'task') void openDetail(selected.id);
       return;
     }
     if (input === 'h' || key.leftArrow) {
@@ -200,19 +232,28 @@ export function App({ client, projectId, projectName }: AppProps) {
     }
   });
 
+  const footer =
+    mode === 'detail'
+      ? 'e edit · h/esc/q back'
+      : 'j/k move · l open/expand · h collapse · e edit · / filter · a/x/w/N move · r refresh · q quit';
+
   return (
     <Box flexDirection="column">
-      <BoardView projectName={projectName} rows={rows} selectedIndex={safeIndex} />
-      {mode === 'filter' || filterQuery ? (
-        <Text color={mode === 'filter' ? 'yellow' : 'gray'}>
-          /{filterQuery}
-          {mode === 'filter' ? '█' : '  (esc clears)'}
-        </Text>
-      ) : null}
+      {mode === 'detail' ? (
+        <DetailView detail={detail} />
+      ) : (
+        <>
+          <BoardView projectName={projectName} rows={rows} selectedIndex={safeIndex} />
+          {mode === 'filter' || filterQuery ? (
+            <Text color={mode === 'filter' ? 'yellow' : 'gray'}>
+              /{filterQuery}
+              {mode === 'filter' ? '█' : '  (esc clears)'}
+            </Text>
+          ) : null}
+        </>
+      )}
       <Box marginTop={1}>
-        <Text dimColor>
-          j/k move · l/h expand · e edit · / filter · a active · x close · w wni · N new · r refresh · q quit
-        </Text>
+        <Text dimColor>{footer}</Text>
       </Box>
       {error ? <Text color="red">! {error}</Text> : null}
       {message ? <Text color="green">{message}</Text> : null}
