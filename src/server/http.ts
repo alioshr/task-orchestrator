@@ -39,7 +39,7 @@ import { taskContext } from '../agent/task-context';
 import { startTask, completeTask, blockTask } from '../agent/lifecycle';
 import { projectBoard, projectsList } from '../ui/board';
 import { moveEntityHandler, revertEntityHandler } from '../ui/move';
-import { editTaskHandler } from '../ui/edit';
+import { editTaskHandler, editFeatureHandler } from '../ui/edit';
 import { taskDetail } from '../ui/detail';
 import { createFeatureHandler, createTaskHandler } from '../ui/create';
 
@@ -259,6 +259,21 @@ export function buildFetchHandler(): (
             });
           }
           const { status, body } = editTaskHandler(taskEdit[1]!, parsed);
+          return json(status, body);
+        }
+
+        const featureEdit = url.pathname.match(/^\/ui\/features\/([^/]+)$/);
+        if (featureEdit) {
+          let parsed: unknown;
+          try { parsed = await req.json(); }
+          catch {
+            return json(422, {
+              success: false,
+              code: 'MISSING_FIELD',
+              error: 'request body is not valid JSON',
+            });
+          }
+          const { status, body } = editFeatureHandler(featureEdit[1]!, parsed);
           return json(status, body);
         }
       }
