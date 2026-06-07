@@ -14,7 +14,7 @@ from typing import Any
 from textual.app import ComposeResult
 from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Input, Label, Select, Static, TextArea
+from textual.widgets import Footer, Input, Label, Markdown, Select, Static, TextArea
 
 PRIORITIES = ["HIGH", "MEDIUM", "LOW"]
 
@@ -48,6 +48,7 @@ def _coerce_int(value: str) -> Any:
 class EditScreen(ModalScreen):
     BINDINGS = [
         ("ctrl+s", "save", "Save"),
+        ("ctrl+r", "toggle_preview", "Preview"),
         ("escape", "cancel", "Cancel"),
     ]
 
@@ -66,6 +67,13 @@ class EditScreen(ModalScreen):
     EditScreen Label { color: $secondary; margin-top: 1; }
     EditScreen TextArea { height: 6; }
     EditScreen TextArea:focus { height: 18; }
+    EditScreen .section-preview {
+        height: auto;
+        background: $boost;
+        border: round $primary-darken-1;
+        padding: 0 1;
+        margin-bottom: 1;
+    }
     """
 
     def __init__(self, detail: dict, kind: str) -> None:
@@ -74,6 +82,7 @@ class EditScreen(ModalScreen):
         self._entity = detail.get(kind, {})
         self._sections = detail.get("sections", [])
         self._fields = _TASK_FIELDS if kind == "task" else _FEATURE_FIELDS
+        self._preview = False
 
     def compose(self) -> ComposeResult:
         name = self._entity.get("title") or self._entity.get("name") or "new"
@@ -98,6 +107,9 @@ class EditScreen(ModalScreen):
             for i, section in enumerate(self._sections):
                 yield Label(f"§ {section['title']}")
                 yield TextArea(section.get("content", ""), id=f"section-{i}")
+                preview = Markdown(section.get("content", ""), id=f"preview-{i}", classes="section-preview")
+                preview.display = False
+                yield preview
         yield Footer()
 
     def _field_value(self, key: str, widget: str) -> Any:
@@ -117,3 +129,16 @@ class EditScreen(ModalScreen):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+    def action_toggle_preview(self) -> None:
+        """Flip section bodies between editable TextAreas and rendered Markdown."""
+        self._preview = not self._preview
+        for i in range(len(self._sections)):
+            area = self.query_one(f"#section-{i}", TextArea)
+            preview = self.query_one(f"#preview-{i}", Markdown)
+            if self._preview:
+                preview.update(area.text)  # render whatever is in the box right now
+            area.display = not self._preview
+            preview.display = self._preview
+        if not self._preview and self._sections:
+            self.query_one("#section-0", TextArea).focus()

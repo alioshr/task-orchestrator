@@ -1,5 +1,5 @@
 from textual.app import App
-from textual.widgets import Footer, Input, Select, TextArea
+from textual.widgets import Footer, Input, Markdown, Select, TextArea
 
 from orchestrator_tui.screens.edit import EditScreen
 
@@ -77,6 +77,31 @@ async def test_focused_section_textarea_expands():
         s0.focus()
         await pilot.pause()
         assert s0.size.height > s1.size.height, "focused section should grow taller"
+
+
+async def test_preview_toggle_swaps_sections_to_markdown_and_back():
+    app = Harness(TASK_DETAIL, "task")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        s0 = app.screen.query_one("#section-0", TextArea)
+        assert s0.display is True  # starts in edit mode
+        await pilot.press("ctrl+r")  # → preview
+        await pilot.pause()
+        assert s0.display is False
+        assert app.screen.query_one("#preview-0", Markdown).display is True
+        await pilot.press("ctrl+r")  # → edit
+        await pilot.pause()
+        assert app.screen.query_one("#section-0", TextArea).display is True
+
+
+async def test_preview_renders_the_current_edits():
+    app = Harness(TASK_DETAIL, "task")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.screen.query_one("#section-0", TextArea).text = "# Heading\n\nedited body"
+        await pilot.press("ctrl+r")
+        await pilot.pause()
+        assert "Heading" in app.screen.query_one("#preview-0", Markdown).source
 
 
 async def test_edit_screen_shows_a_footer_of_keys():
