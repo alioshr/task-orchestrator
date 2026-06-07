@@ -57,3 +57,9 @@ class OrchestratorClient:
 
     def feature_detail(self, feature_id: str) -> dict:
         return self._invoke(["feature", "show", feature_id])
+
+    def move(self, kind: str, entity_id: str, status: str, version: int):
+        return self._invoke([kind, "move", entity_id, status, "--version", str(version)])
+
+    def revert(self, kind: str, entity_id: str, version: int):
+        return self._invoke([kind, "revert", entity_id, "--version", str(version)])

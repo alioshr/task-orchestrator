@@ -13,7 +13,10 @@ BOARD = {
             "name": "Auth",
             "status": "ACTIVE",
             "priority": "HIGH",
-            "tasks": [{"id": "t1", "title": "Login", "status": "NEW", "priority": "HIGH"}],
+            "version": 2,
+            "tasks": [
+                {"id": "t1", "title": "Login", "status": "NEW", "priority": "HIGH", "version": 1}
+            ],
         }
     ],
 }
@@ -24,6 +27,8 @@ class StubClient:
         self._projects = projects
         self.boarded: list[str] = []
         self.detailed: list[tuple[str, str]] = []
+        self.moved: list[tuple[str, str, str, int]] = []
+        self.reverted: list[tuple[str, str, int]] = []
 
     def list_projects(self):
         return self._projects
@@ -39,6 +44,14 @@ class StubClient:
     def feature_detail(self, feature_id: str):
         self.detailed.append(("feature", feature_id))
         return {"feature": {"id": feature_id, "name": "Auth"}, "sections": []}
+
+    def move(self, kind: str, entity_id: str, status: str, version: int):
+        self.moved.append((kind, entity_id, status, version))
+        return {}
+
+    def revert(self, kind: str, entity_id: str, version: int):
+        self.reverted.append((kind, entity_id, version))
+        return {}
 
 
 async def test_app_opens_board_directly_when_project_id_given():
@@ -76,3 +89,26 @@ async def test_selecting_a_task_on_the_board_opens_its_detail():
         await pilot.pause()
         assert isinstance(app.screen, DetailScreen)
         assert ("task", "t1") in client.detailed
+
+
+async def test_quick_move_sends_move_with_version_and_reloads_board():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("down")  # cursor onto the feature
+        await pilot.press("down")  # onto its task
+        await pilot.press("a")  # quick-move → ACTIVE
+        await pilot.pause()
+        assert client.moved == [("task", "t1", "ACTIVE", 1)]
+        # the board was re-fetched after the mutation (initial + reload)
+        assert client.boarded == ["p", "p"]
+
+
+async def test_revert_sends_revert_with_version():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("down")  # feature
+        await pilot.press("b")  # revert the feature one step
+        await pilot.pause()
+        assert client.reverted == [("feature", "f1", 2)]

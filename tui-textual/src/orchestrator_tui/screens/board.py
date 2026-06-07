@@ -1,6 +1,8 @@
-"""Read-only board: features as top-level nodes, their tasks nested beneath.
+"""Read-only board + quick mutations.
 
-Selecting a node opens its detail (sections), fetched through the client.
+Features are top-level nodes, their tasks nested beneath. Selecting a node opens
+its detail (sections). Single keys quick-move (a/x/w/N) or revert (b) the node
+under the cursor, then reload from the daemon.
 """
 
 from __future__ import annotations
@@ -14,7 +16,14 @@ from .detail import DetailScreen
 
 
 class BoardScreen(Screen):
-    BINDINGS = [("q", "app.quit", "Quit")]
+    BINDINGS = [
+        ("q", "app.quit", "Quit"),
+        ("a", "quick_move('ACTIVE')", "→Active"),
+        ("x", "quick_move('CLOSED')", "→Closed"),
+        ("w", "quick_move('WILL_NOT_IMPLEMENT')", "→Won't"),
+        ("N", "quick_move('NEW')", "→New"),
+        ("b", "revert", "Revert"),
+    ]
 
     def __init__(self, board: dict, client) -> None:
         super().__init__()
@@ -22,25 +31,36 @@ class BoardScreen(Screen):
         self._client = client
 
     def compose(self) -> ComposeResult:
-        project = self._board.get("project", {})
-        tree: Tree = Tree(project.get("name", "Board"))
-        tree.border_title = project.get("name", "Board")
+        tree: Tree = Tree(self._board.get("project", {}).get("name", "Board"))
+        tree.border_title = self._board.get("project", {}).get("name", "Board")
         tree.show_root = False
-        tree.root.expand()
-        for feature in self._board.get("features", []):
-            node = tree.root.add(
-                feature_label(feature),
-                data={"kind": "feature", "id": feature["id"]},
-                expand=True,
-            )
-            for task in feature.get("tasks", []):
-                node.add_leaf(task_label(task), data={"kind": "task", "id": task["id"]})
+        self._populate(tree)
         yield Header()
         yield tree
         yield Footer()
 
+    def _populate(self, tree: Tree) -> None:
+        tree.root.expand()
+        for feature in self._board.get("features", []):
+            node = tree.root.add(
+                feature_label(feature),
+                data={"kind": "feature", "id": feature["id"], "version": feature.get("version")},
+                expand=True,
+            )
+            for task in feature.get("tasks", []):
+                node.add_leaf(
+                    task_label(task),
+                    data={"kind": "task", "id": task["id"], "version": task.get("version")},
+                )
+
     def on_mount(self) -> None:
         self.query_one(Tree).focus()
+
+    def _reload(self) -> None:
+        self._board = self._client.board(self._board["project"]["id"])
+        tree = self.query_one(Tree)
+        tree.clear()
+        self._populate(tree)
 
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
         data = event.node.data
@@ -51,3 +71,21 @@ class BoardScreen(Screen):
         else:
             detail = self._client.feature_detail(data["id"])
         self.app.push_screen(DetailScreen(detail, data["kind"]))
+
+    def action_quick_move(self, status: str) -> None:
+        data = self._cursor_data()
+        if not data:
+            return
+        self._client.move(data["kind"], data["id"], status, data["version"])
+        self._reload()
+
+    def action_revert(self) -> None:
+        data = self._cursor_data()
+        if not data:
+            return
+        self._client.revert(data["kind"], data["id"], data["version"])
+        self._reload()
+
+    def _cursor_data(self) -> dict | None:
+        node = self.query_one(Tree).cursor_node
+        return node.data if node else None
