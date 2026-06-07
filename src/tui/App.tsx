@@ -381,8 +381,12 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
       const label = selected.kind === 'task' ? selected.title : selected.name;
       void client
         .move(selected.kind, selected.id, target, selected.version)
-        .then(() => refresh())
-        .then(() => setMessage(`Moved "${label}" → ${target}`))
+        .then((outcome) => {
+          const stranded = outcome?.affectedDependents?.length ?? 0;
+          const warn = stranded > 0 ? ` · ${stranded} dependent(s) still blocked — reassess` : '';
+          setMessage(`Moved "${label}" → ${target}${warn}`);
+          return refresh();
+        })
         .catch((e) => setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`));
     }
   });

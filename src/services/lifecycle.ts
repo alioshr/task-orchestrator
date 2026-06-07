@@ -9,7 +9,7 @@
 import { getNextState, getPrevState, isTerminal, getPipelinePosition, isValidState, EXIT_STATE } from '../config';
 import { queryOne, queryAll, execute, now, ok, err } from '../repos/base';
 import { transaction } from '../db/client';
-import { parseJsonArray, getTable, autoUnblock } from './pipeline-helpers';
+import { parseJsonArray, getTable, autoUnblock, findAffectedDependents } from './pipeline-helpers';
 import type { Result } from '../domain/types';
 
 interface EntityRow {
@@ -31,7 +31,11 @@ function checkFeatureSideEffects(
   featureId: string,
   oldTaskStatus: string,
   newTaskStatus: string
-): { featureTransition?: string; featureUnblocked?: Array<{ id: string; type: 'task' | 'feature' }> } {
+): {
+  featureTransition?: string;
+  featureUnblocked?: Array<{ id: string; type: 'task' | 'feature' }>;
+  featureAffectedDependents?: Array<{ id: string; type: 'task' | 'feature' }>;
+} {
   const feature = queryOne<EntityRow>(
     'SELECT id, status, blocked_by, blocked_reason, related_to, version FROM features WHERE id = ?',
     [featureId]
@@ -71,7 +75,13 @@ function checkFeatureSideEffects(
       'UPDATE features SET status = ?, version = version + 1, modified_at = ? WHERE id = ?',
       [EXIT_STATE, timestamp, featureId]
     );
-    return { featureTransition: `Feature set to WILL_NOT_IMPLEMENT because all tasks were terminated.` };
+    // The feature is now terminal-without-unblocking too: surface ITS dependents
+    // so they can be reassessed (mirrors the directly-terminated entity).
+    const featureAffectedDependents = findAffectedDependents(featureId);
+    return {
+      featureTransition: `Feature set to WILL_NOT_IMPLEMENT because all tasks were terminated.`,
+      featureAffectedDependents: featureAffectedDependents.length > 0 ? featureAffectedDependents : undefined,
+    };
   }
 
   if (allClosed || hasAtLeastOneClosed) {
@@ -95,6 +105,11 @@ interface TransitionSideEffects {
   unblockedEntities?: Array<{ id: string; type: 'task' | 'feature' }>;
   featureTransitionMsg?: string;
   featureUnblockedEntities?: Array<{ id: string; type: 'task' | 'feature' }>;
+  // Dependents left stranded by a transition into the exit state (WILL_NOT_IMPLEMENT):
+  // terminate deliberately does NOT auto-unblock them, so they are reported for a
+  // human to manually reassess. Includes the parent feature's dependents when the
+  // cascade rolls it to WNI as well.
+  affectedDependents?: Array<{ id: string; type: 'task' | 'feature' }>;
 }
 
 /**
@@ -116,12 +131,19 @@ function applyTransitionSideEffects(
   let unblockedEntities: Array<{ id: string; type: 'task' | 'feature' }> | undefined;
   let featureTransitionMsg: string | undefined;
   let featureUnblockedEntities: Array<{ id: string; type: 'task' | 'feature' }> | undefined;
+  const affectedDependents: Array<{ id: string; type: 'task' | 'feature' }> = [];
 
   if (isTerminal(containerType, newStatus) && newStatus !== EXIT_STATE) {
     unblockedEntities = autoUnblock(id);
     if (unblockedEntities.length > 0) {
       messages.push(`Auto-unblocked ${unblockedEntities.length} dependent(s).`);
     }
+  }
+
+  // Terminating (-> WILL_NOT_IMPLEMENT) does NOT auto-unblock dependents; report
+  // them so the human can reassess (unblock or terminate them too).
+  if (newStatus === EXIT_STATE) {
+    affectedDependents.push(...findAffectedDependents(id));
   }
 
   if (containerType === 'task' && featureId) {
@@ -134,9 +156,22 @@ function applyTransitionSideEffects(
       featureUnblockedEntities = sideEffects.featureUnblocked;
       messages.push(`Feature auto-unblocked ${featureUnblockedEntities.length} dependent(s).`);
     }
+    if (sideEffects.featureAffectedDependents) {
+      affectedDependents.push(...sideEffects.featureAffectedDependents);
+    }
   }
 
-  return { messages, unblockedEntities, featureTransitionMsg, featureUnblockedEntities };
+  if (affectedDependents.length > 0) {
+    messages.push(`${affectedDependents.length} dependent(s) still blocked — reassess.`);
+  }
+
+  return {
+    messages,
+    unblockedEntities,
+    featureTransitionMsg,
+    featureUnblockedEntities,
+    affectedDependents: affectedDependents.length > 0 ? affectedDependents : undefined,
+  };
 }
 
 export interface AdvanceOutcome {
@@ -148,6 +183,7 @@ export interface AdvanceOutcome {
   unblockedEntities?: Array<{ id: string; type: 'task' | 'feature' }>;
   featureTransitionMsg?: string;
   featureUnblockedEntities?: Array<{ id: string; type: 'task' | 'feature' }>;
+  affectedDependents?: Array<{ id: string; type: 'task' | 'feature' }>;
 }
 
 export function advanceEntity(params: {
@@ -230,6 +266,7 @@ export function advanceEntity(params: {
         unblockedEntities: sideEffects.unblockedEntities,
         featureTransitionMsg: sideEffects.featureTransitionMsg,
         featureUnblockedEntities: sideEffects.featureUnblockedEntities,
+        affectedDependents: sideEffects.affectedDependents,
       };
     });
 
@@ -246,6 +283,7 @@ export function advanceEntity(params: {
       unblockedEntities: result.unblockedEntities,
       featureTransitionMsg: result.featureTransitionMsg,
       featureUnblockedEntities: result.featureUnblockedEntities,
+      affectedDependents: result.affectedDependents,
     });
   } catch (error: any) {
     return err(error?.message || 'Internal error', 'INTERNAL_ERROR');
@@ -335,6 +373,7 @@ export function revertEntity(params: {
         unblockedEntities: sideEffects.unblockedEntities,
         featureTransitionMsg: sideEffects.featureTransitionMsg,
         featureUnblockedEntities: sideEffects.featureUnblockedEntities,
+        affectedDependents: sideEffects.affectedDependents,
       };
     });
 
@@ -351,6 +390,7 @@ export function revertEntity(params: {
       unblockedEntities: result.unblockedEntities,
       featureTransitionMsg: result.featureTransitionMsg,
       featureUnblockedEntities: result.featureUnblockedEntities,
+      affectedDependents: result.affectedDependents,
     });
   } catch (error: any) {
     return err(error?.message || 'Internal error', 'INTERNAL_ERROR');
@@ -418,6 +458,7 @@ export function moveEntity(params: {
           unblockedEntities: undefined,
           featureTransitionMsg: undefined,
           featureUnblockedEntities: undefined,
+          affectedDependents: undefined,
         };
       }
 
@@ -447,6 +488,7 @@ export function moveEntity(params: {
         unblockedEntities: sideEffects.unblockedEntities,
         featureTransitionMsg: sideEffects.featureTransitionMsg,
         featureUnblockedEntities: sideEffects.featureUnblockedEntities,
+        affectedDependents: sideEffects.affectedDependents,
       };
     });
 
@@ -463,6 +505,7 @@ export function moveEntity(params: {
       unblockedEntities: result.unblockedEntities,
       featureTransitionMsg: result.featureTransitionMsg,
       featureUnblockedEntities: result.featureUnblockedEntities,
+      affectedDependents: result.affectedDependents,
     });
   } catch (error: any) {
     return err(error?.message || 'Internal error', 'INTERNAL_ERROR');

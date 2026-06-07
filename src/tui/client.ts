@@ -32,11 +32,20 @@ export interface TaskDetail {
   sections: DetailSection[];
 }
 
+// Unwrapped /ui move response. `affectedDependents` is populated when the move
+// lands on WILL_NOT_IMPLEMENT (terminate): those dependents are NOT auto-unblocked
+// and need manual reassessment, so the TUI warns about them.
+export interface MoveOutcome {
+  newStatus?: string;
+  messages?: string[];
+  affectedDependents?: Array<{ id: string; type: 'task' | 'feature' }>;
+}
+
 export interface TuiClient {
   listProjects(): Promise<ProjectRef[]>;
   fetchBoard(projectId: string): Promise<BoardLike>;
   fetchTaskDetail(id: string): Promise<TaskDetail>;
-  move(kind: 'task' | 'feature', id: string, targetStatus: string, version: number): Promise<void>;
+  move(kind: 'task' | 'feature', id: string, targetStatus: string, version: number): Promise<MoveOutcome>;
   revert(kind: 'task' | 'feature', id: string, version: number): Promise<void>;
   editTask(id: string, fields: Record<string, unknown>, version: number): Promise<void>;
   createFeature(projectId: string, fields: Record<string, unknown>): Promise<{ id: string }>;
@@ -57,7 +66,7 @@ export function httpTuiClient(home: string): TuiClient {
     },
     async move(kind, id, targetStatus, version) {
       const path = kind === 'task' ? `/ui/tasks/${id}/moveTo` : `/ui/features/${id}/moveTo`;
-      await request(home, path, { method: 'POST', body: { targetStatus, version } });
+      return (await request(home, path, { method: 'POST', body: { targetStatus, version } })) as MoveOutcome;
     },
     async revert(kind, id, version) {
       const path = kind === 'task' ? `/ui/tasks/${id}/revert` : `/ui/features/${id}/revert`;

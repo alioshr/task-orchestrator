@@ -5,6 +5,7 @@ import { createTask } from '../../src/repos/tasks';
 import { Priority } from '../../src/domain/types';
 import { moveEntityHandler, revertEntityHandler } from '../../src/ui/move';
 import { advanceEntity } from '../../src/services/lifecycle';
+import { addBlockedBy } from '../../src/compose/deps';
 
 function seedTask() {
   const p = createProject({ name: `mh-${Date.now()}-${Math.random()}`, summary: 's' });
@@ -23,6 +24,23 @@ describe('moveEntityHandler (HTTP mapping)', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     if (res.body.success) expect((res.body.data as any).newStatus).toBe('CLOSED');
+  });
+
+  it('surfaces affectedDependents when terminating a blocker', () => {
+    const p = createProject({ name: `mh-dep-${Date.now()}-${Math.random()}`, summary: 's' });
+    if (!p.success) throw new Error('seed project');
+    const f = createFeature({ projectId: p.data.id, name: 'F', summary: 's', priority: Priority.HIGH });
+    if (!f.success) throw new Error('seed feature');
+    const a = createTask({ featureId: f.data.id, title: 'A', summary: 's', priority: Priority.HIGH, complexity: 1 });
+    const b = createTask({ featureId: f.data.id, title: 'B', summary: 's', priority: Priority.HIGH, complexity: 1 });
+    if (!a.success || !b.success) throw new Error('seed tasks');
+    addBlockedBy({ blockerTaskId: a.data.id, blockedTaskId: b.data.id });
+
+    const res = moveEntityHandler('task', a.data.id, { targetStatus: 'WILL_NOT_IMPLEMENT', version: a.data.version });
+    expect(res.status).toBe(200);
+    if (res.body.success) {
+      expect((res.body.data as any).affectedDependents).toEqual([{ id: b.data.id, type: 'task' }]);
+    }
   });
 
   it('422 when the body is not a JSON object', () => {

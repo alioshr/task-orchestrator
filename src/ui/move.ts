@@ -67,6 +67,7 @@ export function moveEntityHandler(
         oldStatus: res.data.oldStatus,
         newStatus: res.data.newStatus,
         messages: res.data.messages,
+        affectedDependents: res.data.affectedDependents,
       },
     },
   };

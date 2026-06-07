@@ -4,6 +4,7 @@ import { createFeature, getFeature } from '../../src/repos/features';
 import { createTask, getTask } from '../../src/repos/tasks';
 import { addBlockedBy } from '../../src/compose/deps';
 import { moveEntity } from '../../src/services/lifecycle';
+import { execute } from '../../src/repos/base';
 import { Priority } from '../../src/domain/types';
 
 // moveEntity is the human (TUI/GUI) freeform transition: any valid state, in any
@@ -79,6 +80,54 @@ describe('moveEntity', () => {
     const feature = getFeature(f);
     expect(feature.success).toBe(true);
     if (feature.success) expect(feature.data.status).toBe('CLOSED');
+  });
+
+  it('warns about stranded dependents when a blocker is terminated (no auto-unblock)', () => {
+    const f = newFeature(newProject());
+    const a = newTask(f, 'A');
+    const b = newTask(f, 'B');
+    addBlockedBy({ blockerTaskId: a.id, blockedTaskId: b.id });
+
+    const res = moveEntity({
+      containerType: 'task',
+      id: a.id,
+      version: task(a.id).version,
+      targetStatus: 'WILL_NOT_IMPLEMENT',
+    });
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    // Surfaces the dependent that A was blocking...
+    expect(res.data.affectedDependents).toEqual([{ id: b.id, type: 'task' }]);
+    // ...but does NOT auto-unblock it (terminate leaves dependents for reassessment).
+    expect(task(b.id).blockedBy).toContain(a.id);
+  });
+
+  it('reports no affectedDependents for a non-terminal move', () => {
+    const f = newFeature(newProject());
+    const a = newTask(f, 'A');
+    const b = newTask(f, 'B');
+    addBlockedBy({ blockerTaskId: a.id, blockedTaskId: b.id });
+
+    const res = moveEntity({ containerType: 'task', id: a.id, version: task(a.id).version, targetStatus: 'ACTIVE' });
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.affectedDependents ?? []).toEqual([]);
+  });
+
+  it("warns about the parent feature's dependents when terminating its last task cascades it to WNI", () => {
+    const projectId = newProject();
+    const f = newFeature(projectId);
+    const t = newTask(f); // the feature's only task
+    // X depends on the feature f (f blocks X).
+    const x = newTask(newFeature(projectId), 'X');
+    execute('UPDATE tasks SET blocked_by = ? WHERE id = ?', [JSON.stringify([f]), x.id]);
+
+    const res = moveEntity({ containerType: 'task', id: t.id, version: t.version, targetStatus: 'WILL_NOT_IMPLEMENT' });
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    const feature = getFeature(f);
+    if (feature.success) expect(feature.data.status).toBe('WILL_NOT_IMPLEMENT');
+    expect(res.data.affectedDependents).toContainEqual({ id: x.id, type: 'task' });
   });
 
   it('rejects an invalid target state', () => {

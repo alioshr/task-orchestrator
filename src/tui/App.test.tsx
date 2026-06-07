@@ -27,7 +27,7 @@ function makeClient(over: Partial<TuiClient> = {}): TuiClient {
       task: { id, title: 'Login', status: 'NEW', priority: 'HIGH', version: 1, summary: 'log in' },
       sections: [{ title: 'Implementation Plan', usageDescription: 'how', content: 'plan body', ordinal: 0 }],
     }),
-    move: async () => {},
+    move: async () => ({}),
     revert: async () => {},
     editTask: async () => {},
     createFeature: async () => ({ id: 'f-new' }),
@@ -159,6 +159,7 @@ describe('App', () => {
     const client = makeClient({
       move: async (kind, id, target, version) => {
         calls.push({ kind, id, target, version });
+        return {};
       },
     });
     const { stdin } = render(<App client={client} projectId="p" projectName="Proj" />);
@@ -253,6 +254,7 @@ describe('App', () => {
     const client = makeClient({
       move: async (kind, id, target, version) => {
         calls.push({ kind, id, target, version });
+        return {};
       },
     });
     const { stdin } = render(<App client={client} projectId="p" projectName="Proj" />);
@@ -261,5 +263,19 @@ describe('App', () => {
     stdin.write('a'); // quick-move → ACTIVE
     await tick();
     expect(calls).toEqual([{ kind: 'feature', id: 'f1', target: 'ACTIVE', version: 2 }]);
+  });
+
+  it('warns about stranded dependents after terminating with w', async () => {
+    const client = makeClient({
+      move: async () => ({
+        newStatus: 'WILL_NOT_IMPLEMENT',
+        affectedDependents: [{ id: 'd1', type: 'task' }],
+      }),
+    });
+    const { lastFrame, stdin } = render(<App client={client} projectId="p" projectName="Proj" />);
+    await tick();
+    stdin.write('w'); // terminate the selected feature
+    await tick();
+    expect(lastFrame()).toContain('dependent');
   });
 });
