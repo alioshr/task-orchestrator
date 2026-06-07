@@ -94,6 +94,19 @@ async def test_preview_toggle_swaps_sections_to_markdown_and_back():
         assert app.screen.query_one("#section-0", TextArea).display is True
 
 
+async def test_preview_preserves_section_line_breaks():
+    from textual.widgets._markdown import MarkdownBlock
+
+    detail = {"task": {"title": "T", "version": 1}, "sections": [{"title": "S", "content": "as\nda\nsd"}]}
+    app = Harness(detail, "task")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await pilot.press("ctrl+r")  # render the section as Markdown
+        await pilot.pause()
+        rendered = "\n".join(str(b.content) for b in app.screen.query(MarkdownBlock))
+        assert "as\nda\nsd" in rendered
+
+
 async def test_preview_renders_the_current_edits():
     app = Harness(TASK_DETAIL, "task")
     async with app.run_test() as pilot:

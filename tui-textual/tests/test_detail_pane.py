@@ -31,6 +31,30 @@ async def test_detail_pane_renders_title_and_section_titles():
         assert "Verification" in section_titles
 
 
+async def test_detail_pane_preserves_section_line_breaks():
+    from textual.widgets._markdown import MarkdownBlock
+
+    detail = {
+        "task": {"title": "T"},
+        "sections": [{"title": "S", "content": "as\nda\nsd"}],
+    }
+
+    class H(App):
+        def compose(self) -> ComposeResult:
+            yield DetailPane()
+
+        def on_mount(self) -> None:
+            self.query_one(DetailPane).show(detail, "task")
+
+    app = H()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        rendered = "\n".join(
+            str(b.content) for b in app.query_one(DetailPane).query(MarkdownBlock)
+        )
+        assert "as\nda\nsd" in rendered
+
+
 async def test_detail_pane_starts_empty_with_a_placeholder():
     class Empty(App):
         def compose(self) -> ComposeResult:

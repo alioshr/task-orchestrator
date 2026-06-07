@@ -13,6 +13,8 @@ from textual.containers import VerticalScroll
 from textual.reactive import reactive
 from textual.widgets import Markdown, Static
 
+from .markdown import make_parser
+
 
 class DetailPane(VerticalScroll):
     detail: reactive[Optional[dict]] = reactive(None, recompose=True)
@@ -34,4 +36,4 @@ class DetailPane(VerticalScroll):
         yield Static(title, classes="detail-title")
         for section in self.detail.get("sections", []):
             yield Static(section["title"], classes="section-title")
-            yield Markdown(section.get("content", ""))
+            yield Markdown(section.get("content", ""), parser_factory=make_parser)

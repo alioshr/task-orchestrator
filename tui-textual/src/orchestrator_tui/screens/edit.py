@@ -16,6 +16,8 @@ from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Input, Label, Markdown, Select, Static, TextArea
 
+from ..markdown import make_parser
+
 PRIORITIES = ["HIGH", "MEDIUM", "LOW"]
 
 # (key, widget) in form order. Status is intentionally absent — it moves via the
@@ -107,7 +109,12 @@ class EditScreen(ModalScreen):
             for i, section in enumerate(self._sections):
                 yield Label(f"§ {section['title']}")
                 yield TextArea(section.get("content", ""), id=f"section-{i}")
-                preview = Markdown(section.get("content", ""), id=f"preview-{i}", classes="section-preview")
+                preview = Markdown(
+                    section.get("content", ""),
+                    id=f"preview-{i}",
+                    classes="section-preview",
+                    parser_factory=make_parser,
+                )
                 preview.display = False
                 yield preview
         yield Footer()
