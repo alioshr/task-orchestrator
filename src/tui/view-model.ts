@@ -19,6 +19,7 @@ export interface BoardFeature {
   name: string;
   status: string;
   priority: string;
+  version: number;
   tasks: BoardTask[];
 }
 
@@ -34,6 +35,7 @@ export type Row =
       name: string;
       status: string;
       priority: string;
+      version: number;
       expanded: boolean;
       taskCount: number;
       doneCount: number;
@@ -62,6 +64,7 @@ export function buildRows(board: BoardLike, expanded: Set<string>): Row[] {
       name: feature.name,
       status: feature.status,
       priority: feature.priority,
+      version: feature.version,
       expanded: isExpanded,
       taskCount: feature.tasks.length,
       doneCount: feature.tasks.filter((t) => t.status === 'CLOSED').length,

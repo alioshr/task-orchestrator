@@ -13,6 +13,7 @@ const board: BoardLike = {
       name: 'Auth',
       status: 'ACTIVE',
       priority: 'HIGH',
+      version: 2,
       tasks: [{ id: 't1', title: 'Login', status: 'NEW', priority: 'HIGH', version: 1, blockedBy: [] }],
     },
   ],
@@ -56,8 +57,8 @@ describe('App', () => {
     const twoFeatures: BoardLike = {
       project: { id: 'p', name: 'Proj' },
       features: [
-        { id: 'f1', name: 'Auth', status: 'ACTIVE', priority: 'HIGH', tasks: [] },
-        { id: 'f2', name: 'Billing', status: 'NEW', priority: 'LOW', tasks: [] },
+        { id: 'f1', name: 'Auth', status: 'ACTIVE', priority: 'HIGH', version: 1, tasks: [] },
+        { id: 'f2', name: 'Billing', status: 'NEW', priority: 'LOW', version: 1, tasks: [] },
       ],
     };
     const client = makeClient({ fetchBoard: async () => twoFeatures });
@@ -168,5 +169,20 @@ describe('App', () => {
     stdin.write('x'); // quick-move → CLOSED
     await tick();
     expect(calls).toEqual([{ kind: 'task', id: 't1', target: 'CLOSED', version: 1 }]);
+  });
+
+  it('quick-moves the selected feature through the client', async () => {
+    const calls: Array<{ kind: string; id: string; target: string; version: number }> = [];
+    const client = makeClient({
+      move: async (kind, id, target, version) => {
+        calls.push({ kind, id, target, version });
+      },
+    });
+    const { stdin } = render(<App client={client} projectId="p" projectName="Proj" />);
+    await tick();
+    // selectedIndex 0 is the feature row by default.
+    stdin.write('a'); // quick-move → ACTIVE
+    await tick();
+    expect(calls).toEqual([{ kind: 'feature', id: 'f1', target: 'ACTIVE', version: 2 }]);
   });
 });

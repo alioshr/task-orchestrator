@@ -299,14 +299,11 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
 
     const target = QUICK_MOVE[input];
     if (target) {
-      if (selected.kind !== 'task') {
-        setMessage('Move applies to a task (features roll up from their tasks).');
-        return;
-      }
+      const label = selected.kind === 'task' ? selected.title : selected.name;
       void client
-        .move('task', selected.id, target, selected.version)
+        .move(selected.kind, selected.id, target, selected.version)
         .then(() => refresh())
-        .then(() => setMessage(`Moved "${selected.title}" → ${target}`))
+        .then(() => setMessage(`Moved "${label}" → ${target}`))
         .catch((e) => setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`));
     }
   });

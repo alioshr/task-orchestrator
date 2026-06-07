@@ -12,6 +12,7 @@ const board: BoardLike = {
       name: 'Auth',
       status: 'ACTIVE',
       priority: 'HIGH',
+      version: 1,
       tasks: [
         { id: 't1', title: 'Login', status: 'CLOSED', priority: 'HIGH', version: 1, blockedBy: [] },
         { id: 't2', title: 'Logout', status: 'NEW', priority: 'LOW', version: 1, blockedBy: ['t1'] },

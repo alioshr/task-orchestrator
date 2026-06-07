@@ -10,6 +10,7 @@ function board(): BoardLike {
         name: 'Auth',
         status: 'ACTIVE',
         priority: 'HIGH',
+        version: 3,
         tasks: [
           { id: 't1', title: 'Login', status: 'CLOSED', priority: 'HIGH', version: 1, blockedBy: [] },
           { id: 't2', title: 'Logout', status: 'NEW', priority: 'LOW', version: 1, blockedBy: ['t1'] },
@@ -20,6 +21,7 @@ function board(): BoardLike {
         name: 'Billing',
         status: 'NEW',
         priority: 'MEDIUM',
+        version: 1,
         tasks: [{ id: 't3', title: 'Invoice', status: 'NEW', priority: 'MEDIUM', version: 1, blockedBy: [] }],
       },
     ],
@@ -39,6 +41,12 @@ describe('buildRows', () => {
     const task = rows[1]!;
     expect(task.kind === 'task' && task.title).toBe('Login');
     expect(task.depth).toBe(1);
+  });
+
+  it('carries the feature version onto the feature row (for moves)', () => {
+    const rows = buildRows(board(), new Set());
+    const feat = rows[0]!;
+    expect(feat.kind === 'feature' && feat.version).toBe(3);
   });
 
   it('computes done/total badges and the blocked flag', () => {
