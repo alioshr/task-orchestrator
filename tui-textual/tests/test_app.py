@@ -26,6 +26,7 @@ async def test_app_opens_board_directly_when_project_id_given():
     async with app.run_test():
         assert isinstance(app.screen, BoardScreen)
         assert client.boarded == ["p"]
+        assert app.theme == "kanagawa-lotus"
 
 
 async def test_picker_lists_projects_and_opens_selected_board():
