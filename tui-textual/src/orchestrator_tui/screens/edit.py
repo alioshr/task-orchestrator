@@ -14,7 +14,7 @@ from typing import Any
 from textual.app import ComposeResult
 from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Input, Label, Select, Static, TextArea
+from textual.widgets import Footer, Input, Label, Select, Static, TextArea
 
 PRIORITIES = ["HIGH", "MEDIUM", "LOW"]
 
@@ -97,6 +97,7 @@ class EditScreen(ModalScreen):
             for i, section in enumerate(self._sections):
                 yield Label(f"§ {section['title']}")
                 yield TextArea(section.get("content", ""), id=f"section-{i}")
+        yield Footer()
 
     def _field_value(self, key: str, widget: str) -> Any:
         node = self.query_one(f"#field-{key}")

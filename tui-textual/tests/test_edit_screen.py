@@ -1,5 +1,5 @@
 from textual.app import App
-from textual.widgets import Input, Select, TextArea
+from textual.widgets import Footer, Input, Select, TextArea
 
 from orchestrator_tui.screens.edit import EditScreen
 
@@ -66,6 +66,17 @@ async def test_edit_screen_save_dismisses_with_edited_payload():
         assert payload["priority"] == "HIGH"
         assert payload["complexity"] == 3  # coerced to int
         assert payload["sections"] == {"Plan": "new plan body", "Verification": "orig verify"}
+
+
+async def test_edit_screen_shows_a_footer_of_keys():
+    app = Harness(TASK_DETAIL, "task")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = app.screen
+        assert screen.query(Footer), "the edit modal should display a footer of keys"
+        descriptions = {ab.binding.description for ab in screen.active_bindings.values()}
+        assert "Save" in descriptions
+        assert "Cancel" in descriptions
 
 
 async def test_edit_screen_cancel_dismisses_with_none():
