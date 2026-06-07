@@ -1,8 +1,9 @@
-from textual.widgets import ListItem, ListView
+from textual.widgets import Input, ListItem, ListView
 
 from orchestrator_tui.app import OrchestratorTUI
 from orchestrator_tui.detail_pane import DetailPane
 from orchestrator_tui.screens.board import BoardScreen
+from orchestrator_tui.screens.edit import EditScreen
 from orchestrator_tui.screens.picker import PickerScreen
 
 BOARD = {
@@ -137,78 +138,73 @@ async def test_quick_move_sends_move_with_version_and_reloads_board():
         assert client.boarded == ["p", "p"]
 
 
-async def test_edit_task_builds_card_opens_editor_and_submits_payload():
+async def test_edit_task_opens_modal_and_submits_payload():
     client = StubClient([])
-    captured: dict = {}
-
-    def edit_text(initial: str) -> str:
-        captured["card"] = initial
-        return (
-            "title: Renamed\npriority: HIGH\ncomplexity: 3\nsummary: s\ndescription: d\n"
-            "---\n## Plan\n\nnew body\n"
-        )
-
-    app = OrchestratorTUI(client=client, project_id="p", edit_text=edit_text)
+    app = OrchestratorTUI(client=client, project_id="p")
     async with app.run_test() as pilot:
         await pilot.press("down")  # feature
         await pilot.press("down")  # task
-        await pilot.press("e")  # edit
+        await pilot.press("e")  # edit → in-app modal
         await pilot.pause()
 
-        # the editor was handed a card built from the (freshly fetched) detail
-        assert "title: Login" in captured["card"]
-        assert "## Plan" in captured["card"]
-        # the parsed card was submitted with the detail's version + sections
+        # an in-app form, not a $EDITOR suspend, prefilled from the fresh detail
+        assert isinstance(app.screen, EditScreen)
+        title = app.screen.query_one("#field-title", Input)
+        assert title.value == "Login"
+        title.value = "Renamed"
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
         assert len(client.edited) == 1
         kind, entity_id, payload = client.edited[0]
         assert (kind, entity_id) == ("task", "t1")
         assert payload["title"] == "Renamed"
-        assert payload["sections"] == {"Plan": "new body"}
         assert payload["version"] == 5
+        assert payload["sections"] == {"Plan": "orig"}
         assert client.boarded == ["p", "p"]  # reloaded after the edit
 
 
-async def test_new_feature_creates_via_editor_and_reloads():
+async def test_new_feature_creates_via_modal_and_reloads():
     client = StubClient([])
-    app = OrchestratorTUI(
-        client=client,
-        project_id="p",
-        edit_text=lambda _: "name: Billing\npriority: LOW\nsummary: pay\ndescription: \n",
-    )
+    app = OrchestratorTUI(client=client, project_id="p")
     async with app.run_test() as pilot:
         await pilot.press("n")
+        await pilot.pause()
+        assert isinstance(app.screen, EditScreen)
+        app.screen.query_one("#field-name", Input).value = "Billing"
+        await pilot.press("ctrl+s")
         await pilot.pause()
         assert len(client.created_features) == 1
         project_id, fields = client.created_features[0]
         assert project_id == "p"
         assert fields["name"] == "Billing"
+        assert "version" not in fields and "sections" not in fields
         assert client.boarded == ["p", "p"]  # reloaded
 
 
 async def test_new_feature_cancelled_when_name_blank():
     client = StubClient([])
-    app = OrchestratorTUI(
-        client=client,
-        project_id="p",
-        edit_text=lambda _: "name: \npriority: MEDIUM\nsummary: \ndescription: \n",
-    )
+    app = OrchestratorTUI(client=client, project_id="p")
     async with app.run_test() as pilot:
         await pilot.press("n")
+        await pilot.pause()
+        await pilot.press("ctrl+s")  # save with the name left blank
         await pilot.pause()
         assert client.created_features == []
 
 
 async def test_new_task_creates_under_the_cursor_feature():
     client = StubClient([])
-    app = OrchestratorTUI(
-        client=client,
-        project_id="p",
-        edit_text=lambda _: "title: Invoice\npriority: MEDIUM\ncomplexity: 2\nsummary: inv\ndescription: \n",
-    )
+    app = OrchestratorTUI(client=client, project_id="p")
     async with app.run_test() as pilot:
         await pilot.press("down")  # feature
         await pilot.press("down")  # its task t1 (owned by feature f1)
         await pilot.press("plus")  # new task under f1
+        await pilot.pause()
+        assert isinstance(app.screen, EditScreen)
+        app.screen.query_one("#field-title", Input).value = "Invoice"
+        app.screen.query_one("#field-complexity", Input).value = "2"
+        await pilot.press("ctrl+s")
         await pilot.pause()
         assert len(client.created_tasks) == 1
         feature_id, fields = client.created_tasks[0]

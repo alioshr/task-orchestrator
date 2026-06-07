@@ -1,0 +1,117 @@
+"""In-app edit form — the modal that replaces the $EDITOR suspend.
+
+Given an entity's detail (fields + section bodies), it renders a real Textual
+form: Input for text fields, Select for priority, a TextArea per section. Saving
+(`ctrl+s`) dismisses with a payload shaped exactly like the old card flow
+(`{version, ...fields, sections: {title: body}}`); cancelling (`esc`) dismisses
+with None.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from textual.app import ComposeResult
+from textual.containers import VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Input, Label, Select, Static, TextArea
+
+PRIORITIES = ["HIGH", "MEDIUM", "LOW"]
+
+# (key, widget) in form order. Status is intentionally absent — it moves via the
+# board's quick-move keys, mirroring the card contract.
+_TASK_FIELDS = [
+    ("title", "input"),
+    ("priority", "select"),
+    ("complexity", "input"),
+    ("summary", "input"),
+    ("description", "textarea"),
+]
+_FEATURE_FIELDS = [
+    ("name", "input"),
+    ("priority", "select"),
+    ("summary", "input"),
+    ("description", "textarea"),
+]
+
+
+def _coerce_int(value: str) -> Any:
+    value = (value or "").strip()
+    if not value:
+        return value
+    try:
+        return int(value)
+    except ValueError:
+        return value
+
+
+class EditScreen(ModalScreen):
+    BINDINGS = [
+        ("ctrl+s", "save", "Save"),
+        ("escape", "cancel", "Cancel"),
+    ]
+
+    CSS = """
+    EditScreen { align: center middle; }
+    EditScreen #dialog {
+        width: 80%;
+        max-width: 100;
+        height: 85%;
+        border: round $primary;
+        border-title-color: $primary;
+        background: $surface;
+        padding: 1 2;
+    }
+    EditScreen .dialog-title { text-style: bold; color: $primary; margin-bottom: 1; }
+    EditScreen Label { color: $secondary; margin-top: 1; }
+    EditScreen TextArea { height: 6; }
+    """
+
+    def __init__(self, detail: dict, kind: str) -> None:
+        super().__init__()
+        self._kind = kind
+        self._entity = detail.get(kind, {})
+        self._sections = detail.get("sections", [])
+        self._fields = _TASK_FIELDS if kind == "task" else _FEATURE_FIELDS
+
+    def compose(self) -> ComposeResult:
+        name = self._entity.get("title") or self._entity.get("name") or "new"
+        with VerticalScroll(id="dialog") as dialog:
+            dialog.border_title = f"Edit {self._kind}"
+            yield Static(name, classes="dialog-title")
+            for key, widget in self._fields:
+                yield Label(key)
+                raw = self._entity.get(key)
+                value = "" if raw is None else str(raw)
+                if widget == "select":
+                    yield Select(
+                        [(p, p) for p in PRIORITIES],
+                        value=value if value in PRIORITIES else "MEDIUM",
+                        allow_blank=False,
+                        id=f"field-{key}",
+                    )
+                elif widget == "textarea":
+                    yield TextArea(value, id=f"field-{key}")
+                else:
+                    yield Input(value, id=f"field-{key}")
+            for i, section in enumerate(self._sections):
+                yield Label(f"§ {section['title']}")
+                yield TextArea(section.get("content", ""), id=f"section-{i}")
+
+    def _field_value(self, key: str, widget: str) -> Any:
+        node = self.query_one(f"#field-{key}")
+        raw = node.text if widget == "textarea" else node.value
+        return _coerce_int(raw) if key == "complexity" else raw
+
+    def action_save(self) -> None:
+        payload: dict = {"version": self._entity.get("version")}
+        for key, widget in self._fields:
+            payload[key] = self._field_value(key, widget)
+        payload["sections"] = {
+            section["title"]: self.query_one(f"#section-{i}", TextArea).text
+            for i, section in enumerate(self._sections)
+        }
+        self.dismiss(payload)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)

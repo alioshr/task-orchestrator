@@ -12,9 +12,14 @@ from textual.containers import Horizontal
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Tree
 
-from ..card import build_card, parse_card
 from ..detail_pane import DetailPane
 from ..view import feature_label, task_label
+from .edit import EditScreen
+
+
+def _fields_only(payload: dict) -> dict:
+    """Strip edit-only keys so a modal payload can seed a create."""
+    return {k: v for k, v in payload.items() if k not in ("version", "sections")}
 
 
 class BoardScreen(Screen):
@@ -128,30 +133,31 @@ class BoardScreen(Screen):
             detail = self._client.task_detail(data["id"])
         else:
             detail = self._client.feature_detail(data["id"])
-        entity = detail[kind]
 
-        card = build_card(entity, detail.get("sections", []), kind)
-        edited = self.app.edit_text(card)
-        if edited is None:
-            return
-        parsed = parse_card(edited)
+        def submit(payload: dict | None) -> None:
+            if payload is None:
+                return
+            if kind == "task":
+                self._client.edit_task(data["id"], payload)
+            else:
+                self._client.edit_feature(data["id"], payload)
+            self._reload()
 
-        payload = {"version": entity["version"], **parsed["fields"], "sections": parsed["sections"]}
-        if kind == "task":
-            self._client.edit_task(data["id"], payload)
-        else:
-            self._client.edit_feature(data["id"], payload)
-        self._reload()
+        self.app.push_screen(EditScreen(detail, kind), submit)
 
     def action_new_feature(self) -> None:
-        edited = self.app.edit_text(build_card({"priority": "MEDIUM"}, [], "feature"))
-        if edited is None:
-            return
-        fields = parse_card(edited)["fields"]
-        if not str(fields.get("name", "")).strip():
-            return
-        self._client.create_feature(self._board["project"]["id"], fields)
-        self._reload()
+        detail = {"feature": {"priority": "MEDIUM"}, "sections": []}
+
+        def submit(payload: dict | None) -> None:
+            if payload is None:
+                return
+            fields = _fields_only(payload)
+            if not str(fields.get("name", "")).strip():
+                return
+            self._client.create_feature(self._board["project"]["id"], fields)
+            self._reload()
+
+        self.app.push_screen(EditScreen(detail, "feature"), submit)
 
     def action_new_task(self) -> None:
         data = self._cursor_data()
@@ -160,14 +166,18 @@ class BoardScreen(Screen):
         feature_id = data["id"] if data["kind"] == "feature" else data.get("feature_id")
         if not feature_id:
             return
-        edited = self.app.edit_text(build_card({"priority": "MEDIUM", "complexity": 1}, [], "task"))
-        if edited is None:
-            return
-        fields = parse_card(edited)["fields"]
-        if not str(fields.get("title", "")).strip():
-            return
-        self._client.create_task(feature_id, fields)
-        self._reload()
+        detail = {"task": {"priority": "MEDIUM", "complexity": 1}, "sections": []}
+
+        def submit(payload: dict | None) -> None:
+            if payload is None:
+                return
+            fields = _fields_only(payload)
+            if not str(fields.get("title", "")).strip():
+                return
+            self._client.create_task(feature_id, fields)
+            self._reload()
+
+        self.app.push_screen(EditScreen(detail, "task"), submit)
 
     def _cursor_data(self) -> dict | None:
         node = self.query_one(Tree).cursor_node

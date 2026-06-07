@@ -39,13 +39,14 @@ uv run pytest
 ## Keys
 
 Master-detail board: move the cursor and the right pane re-renders the
-highlighted card's sections live. `e` edit card ($EDITOR) · `n` new feature ·
+highlighted card's sections live. `e` edit (in-app form) · `n` new feature ·
 `+` new task · `a`/`x`/`w`/`N` quick-move · `b` revert · `q` quit · `^p` command
-palette.
+palette. In the edit form: `ctrl+s` save · `esc` cancel.
 
 ## Status
 
 Beyond Ink parity. A live **master-detail** layout (left Tree, right pane that
-follows the cursor) replaces screen-stacking: picker → board (Kanagawa Lotus
-theme, status/priority badges) · sections render as Markdown in place ·
-quick-move + revert · edit card and granular create via $EDITOR.
+follows the cursor) replaces screen-stacking, and edit/create happen in an
+**in-app modal form** (Input/Select/TextArea per section) — no $EDITOR suspend.
+Picker → board (Kanagawa Lotus theme, status/priority badges) · sections render
+as Markdown in place · quick-move + revert.

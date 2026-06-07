@@ -1,0 +1,77 @@
+from textual.app import App
+from textual.widgets import Input, Select, TextArea
+
+from orchestrator_tui.screens.edit import EditScreen
+
+TASK_DETAIL = {
+    "task": {
+        "id": "t1",
+        "title": "Login",
+        "priority": "HIGH",
+        "complexity": 3,
+        "summary": "let users log in",
+        "description": "full desc",
+        "version": 5,
+    },
+    "sections": [
+        {"title": "Plan", "content": "orig plan"},
+        {"title": "Verification", "content": "orig verify"},
+    ],
+}
+
+
+class Harness(App):
+    def __init__(self, detail: dict, kind: str) -> None:
+        super().__init__()
+        self._detail = detail
+        self._kind = kind
+        self.result = "UNSET"
+
+    def on_mount(self) -> None:
+        self.push_screen(
+            EditScreen(self._detail, self._kind),
+            lambda r: setattr(self, "result", r),
+        )
+
+
+async def test_edit_screen_prefills_fields_and_sections():
+    app = Harness(TASK_DETAIL, "task")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = app.screen
+        assert screen.query_one("#field-title", Input).value == "Login"
+        assert screen.query_one("#field-priority", Select).value == "HIGH"
+        assert screen.query_one("#field-complexity", Input).value == "3"
+        texts = {a.text for a in screen.query(TextArea)}
+        assert "orig plan" in texts
+        assert "orig verify" in texts
+
+
+async def test_edit_screen_save_dismisses_with_edited_payload():
+    app = Harness(TASK_DETAIL, "task")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = app.screen
+        title = screen.query_one("#field-title", Input)
+        title.value = "Renamed"
+        plan = next(a for a in screen.query(TextArea) if a.id == "section-0")
+        plan.text = "new plan body"
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+
+        payload = app.result
+        assert payload is not None and payload != "UNSET"
+        assert payload["version"] == 5
+        assert payload["title"] == "Renamed"
+        assert payload["priority"] == "HIGH"
+        assert payload["complexity"] == 3  # coerced to int
+        assert payload["sections"] == {"Plan": "new plan body", "Verification": "orig verify"}
+
+
+async def test_edit_screen_cancel_dismisses_with_none():
+    app = Harness(TASK_DETAIL, "task")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.result is None
