@@ -25,7 +25,12 @@ export interface CardEdit {
   complexity?: number;
 }
 
-export function cardToYaml(card: CardEditableInput): string {
+export interface CardSection {
+  title: string;
+  content: string;
+}
+
+export function cardToYaml(card: CardEditableInput, sections?: CardSection[]): string {
   const editable = {
     title: card.title,
     priority: card.priority,
@@ -42,7 +47,17 @@ export function cardToYaml(card: CardEditableInput): string {
       '',
     ].join('\n');
 
-  return header + stringify(editable);
+  const fields = header + stringify(editable);
+
+  if (!sections || sections.length === 0) {
+    return fields;
+  }
+
+  // Below the `---` separator: editable section bodies as `## <title>` blocks.
+  // Headings map back to sections by title (content-only; renaming a heading
+  // does NOT rename the section — unknown titles are ignored by the backend).
+  const body = sections.map((s) => `## ${s.title}\n\n${s.content}\n`).join('\n');
+  return `${fields}---\n${body}`;
 }
 
 // Blank "new card" templates for the creation flow ($EDITOR on an empty card).
@@ -97,6 +112,44 @@ export function parseNewFeatureYaml(text: string): NewFeatureFields {
     }
   }
   return out;
+}
+
+export interface EditCard {
+  fields: CardEdit;
+  sections: Record<string, string>;
+}
+
+// Parse a saved edit card (fields above a `---` separator, `## <title>` section
+// bodies below it) into a partial field edit plus a title→content section map.
+// With no separator the whole text is treated as fields and sections is empty.
+export function parseEditCard(text: string): EditCard {
+  const lines = text.split('\n');
+  const sep = lines.findIndex((l) => l.trim() === '---');
+
+  const frontMatter = sep === -1 ? text : lines.slice(0, sep).join('\n');
+  const fields = parseCardYaml(frontMatter);
+
+  const sections: Record<string, string> = {};
+  if (sep !== -1) {
+    let title: string | null = null;
+    let buffer: string[] = [];
+    const flush = () => {
+      if (title !== null) sections[title] = buffer.join('\n').trim();
+    };
+    for (const line of lines.slice(sep + 1)) {
+      const heading = line.match(/^##\s+(.+?)\s*$/);
+      if (heading) {
+        flush();
+        title = heading[1]!;
+        buffer = [];
+      } else if (title !== null) {
+        buffer.push(line);
+      }
+    }
+    flush();
+  }
+
+  return { fields, sections };
 }
 
 export function parseCardYaml(text: string): CardEdit {

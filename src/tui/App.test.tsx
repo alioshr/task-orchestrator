@@ -154,6 +154,68 @@ describe('App', () => {
     expect(calls[0]!.fields).toMatchObject({ title: 'Refund', priority: 'LOW', complexity: 2 });
   });
 
+  it('edits a task section body through the card and sends it to editTask', async () => {
+    const calls: Array<{
+      id: string;
+      fields: Record<string, unknown>;
+      version: number;
+      sections?: Record<string, string>;
+    }> = [];
+    let shown = '';
+    const client = makeClient({
+      editTask: async (id, fields, version, sections) => {
+        calls.push({ id, fields, version, sections });
+      },
+    });
+    // The injected editor sees the card, rewrites the section body.
+    const editText = (initial: string) => {
+      shown = initial;
+      return initial.replace('plan body', 'NEW plan body');
+    };
+    const { stdin } = render(
+      <App client={client} projectId="p" projectName="Proj" editText={editText} />
+    );
+    await tick();
+    stdin.write('l'); // expand feature
+    await tick();
+    stdin.write('j'); // select the task
+    await tick();
+    stdin.write('e'); // edit card
+    await tick();
+
+    // the card handed to the editor carries the section heading + body
+    expect(shown).toContain('## Implementation Plan');
+    expect(shown).toContain('plan body');
+    // and the edited section content reaches editTask
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.id).toBe('t1');
+    expect(calls[0]!.version).toBe(1);
+    expect(calls[0]!.sections).toMatchObject({ 'Implementation Plan': 'NEW plan body' });
+  });
+
+  it('edits a task field through the card and sends it to editTask', async () => {
+    const calls: Array<{ fields: Record<string, unknown> }> = [];
+    const client = makeClient({
+      editTask: async (_id, fields) => {
+        calls.push({ fields });
+      },
+    });
+    const editText = (initial: string) => initial.replace('title: Login', 'title: Relogin');
+    const { stdin } = render(
+      <App client={client} projectId="p" projectName="Proj" editText={editText} />
+    );
+    await tick();
+    stdin.write('l'); // expand feature
+    await tick();
+    stdin.write('j'); // select the task
+    await tick();
+    stdin.write('e'); // edit card
+    await tick();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.fields).toMatchObject({ title: 'Relogin' });
+  });
+
   it('quick-moves the selected task through the client', async () => {
     const calls: Array<{ kind: string; id: string; target: string; version: number }> = [];
     const client = makeClient({

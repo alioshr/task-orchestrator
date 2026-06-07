@@ -2,6 +2,7 @@ import { describe, it, expect } from 'bun:test';
 import {
   cardToYaml,
   parseCardYaml,
+  parseEditCard,
   blankFeatureYaml,
   blankTaskYaml,
   parseNewFeatureYaml,
@@ -105,5 +106,92 @@ describe('blank-card templates (creation flow)', () => {
     expect(parsed.title).toBe('Refund flow');
     expect(parsed.priority).toBe('MEDIUM');
     expect(parsed.complexity).toBe(1);
+  });
+});
+
+describe('section-aware edit card', () => {
+  const card = {
+    id: 'abc',
+    status: 'NEW',
+    title: 'Invoice generation',
+    summary: 'Monthly PDF invoices',
+    description: '',
+    priority: 'MEDIUM',
+    complexity: 5,
+  };
+
+  it('cardToYaml appends section bodies below a --- separator', () => {
+    const yaml = cardToYaml(card, [
+      { title: 'Implementation Plan', content: 'Build the thing.' },
+      { title: 'Context Files', content: 'src/foo.ts' },
+    ]);
+
+    expect(yaml).toContain('\n---\n');
+    expect(yaml).toContain('## Implementation Plan');
+    expect(yaml).toContain('Build the thing.');
+    expect(yaml).toContain('## Context Files');
+    // fields stay above the separator; sections below it
+    expect(yaml.indexOf('title: Invoice generation')).toBeLessThan(yaml.indexOf('\n---\n'));
+    expect(yaml.indexOf('\n---\n')).toBeLessThan(yaml.indexOf('## Implementation Plan'));
+  });
+
+  it('parseEditCard splits a saved card into fields and sections', () => {
+    const text = [
+      'title: Invoice generation',
+      'priority: MEDIUM',
+      'complexity: 5',
+      'summary: Monthly PDF invoices',
+      '---',
+      '## Implementation Plan',
+      '',
+      'Build the thing.',
+      'More detail.',
+      '',
+      '## Context Files',
+      '',
+      'src/foo.ts',
+      '',
+    ].join('\n');
+
+    expect(parseEditCard(text)).toEqual({
+      fields: {
+        title: 'Invoice generation',
+        priority: 'MEDIUM',
+        complexity: 5,
+        summary: 'Monthly PDF invoices',
+      },
+      sections: {
+        'Implementation Plan': 'Build the thing.\nMore detail.',
+        'Context Files': 'src/foo.ts',
+      },
+    });
+  });
+
+  it('round-trips fields + sections through cardToYaml → parseEditCard', () => {
+    const sections = [
+      { title: 'Implementation Plan', content: 'Step one.\n\nStep two.' },
+      { title: 'Context Files', content: 'src/foo.ts' },
+    ];
+    const parsed = parseEditCard(cardToYaml(card, sections));
+
+    expect(parsed.fields).toEqual({
+      title: 'Invoice generation',
+      priority: 'MEDIUM',
+      complexity: 5,
+      summary: 'Monthly PDF invoices',
+      description: '',
+    });
+    // internal blank lines within a section body survive the round-trip
+    expect(parsed.sections).toEqual({
+      'Implementation Plan': 'Step one.\n\nStep two.',
+      'Context Files': 'src/foo.ts',
+    });
+  });
+
+  it('parseEditCard returns empty sections when there is no --- separator', () => {
+    expect(parseEditCard('title: Just fields\npriority: LOW\n')).toEqual({
+      fields: { title: 'Just fields', priority: 'LOW' },
+      sections: {},
+    });
   });
 });

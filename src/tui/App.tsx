@@ -3,24 +3,17 @@ import { Box, Text, useApp, useInput, useStdin } from 'ink';
 import { BoardView } from './components/BoardView';
 import { DetailView } from './components/DetailView';
 import { ProjectPicker } from './components/ProjectPicker';
-import { buildRows, filterBoard, type BoardLike, type BoardTask } from './view-model';
+import { buildRows, filterBoard, type BoardLike } from './view-model';
 import {
   cardToYaml,
   parseCardYaml,
+  parseEditCard,
   blankFeatureYaml,
   blankTaskYaml,
   parseNewFeatureYaml,
 } from './card-yaml';
 import { editInEditor } from './editor';
 import type { ProjectRef, TaskDetail, TuiClient } from './client';
-
-function findTask(board: BoardLike, id: string): BoardTask | undefined {
-  for (const feature of board.features) {
-    const task = feature.tasks.find((t) => t.id === id);
-    if (task) return task;
-  }
-  return undefined;
-}
 
 // Container: owns UI state (selection, expanded set, status line) and wires
 // keystrokes to the /ui client. Server state (the board) lives in the useBoard
@@ -131,39 +124,51 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
   };
 
   const editTaskCard = async (taskId: string) => {
-    if (!board) return;
-    const full = findTask(board, taskId);
-    if (!full) return;
+    // Fetch the detail (not the board row) so the card carries section bodies,
+    // which only the detail endpoint returns.
+    let detail: TaskDetail;
+    try {
+      detail = await client.fetchTaskDetail(taskId);
+    } catch (e) {
+      setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const t = detail.task;
 
-    const yaml = cardToYaml({
-      id: full.id,
-      status: full.status,
-      title: full.title,
-      summary: full.summary ?? '',
-      description: full.description ?? '',
-      priority: full.priority,
-      complexity: full.complexity ?? 1,
-    });
+    const yaml = cardToYaml(
+      {
+        id: t.id,
+        status: t.status,
+        title: t.title,
+        summary: t.summary ?? '',
+        description: t.description ?? '',
+        priority: t.priority,
+        complexity: t.complexity ?? 1,
+      },
+      [...detail.sections]
+        .sort((a, b) => a.ordinal - b.ordinal)
+        .map((s) => ({ title: s.title, content: s.content }))
+    );
 
     const edited = runEditor(yaml);
     if (edited === null) return;
 
-    let fields;
+    let fields, sections;
     try {
-      fields = parseCardYaml(edited);
+      ({ fields, sections } = parseEditCard(edited));
     } catch (e) {
       setMessage(`✗ invalid YAML: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
-    if (Object.keys(fields).length === 0) {
+    if (Object.keys(fields).length === 0 && Object.keys(sections).length === 0) {
       setMessage('No changes.');
       return;
     }
 
     try {
-      await client.editTask(full.id, fields as Record<string, unknown>, full.version);
+      await client.editTask(t.id, fields as Record<string, unknown>, t.version, sections);
       await refresh();
-      setMessage(`Edited "${full.title}".`);
+      setMessage(`Edited "${t.title}".`);
     } catch (e) {
       setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
     }
