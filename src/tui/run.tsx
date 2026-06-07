@@ -17,20 +17,21 @@ export async function runTui(opts: { projectId?: string; port?: number } = {}): 
 
   const projects = await client.listProjects();
   let projectId = opts.projectId;
-  let projectName = projectId ?? '';
+  let projectName: string | undefined;
 
-  if (!projectId) {
-    if (projects.length === 0) {
-      console.error(
-        'No projects yet. Create one:\n  orchestrator project create --name <name> --summary <summary>'
-      );
-      process.exit(1);
-    }
+  if (projectId) {
+    projectName = projects.find((p) => p.id === projectId)?.name ?? projectId;
+  } else if (projects.length === 0) {
+    console.error(
+      'No projects yet. Create one:\n  orchestrator project create --name <name> --summary <summary>'
+    );
+    process.exit(1);
+  } else if (projects.length === 1) {
     projectId = projects[0]!.id;
     projectName = projects[0]!.name;
-  } else {
-    projectName = projects.find((p) => p.id === projectId)?.name ?? projectId;
   }
+  // else: >1 projects and none chosen — leave projectId undefined so the TUI
+  // opens on the project picker instead of silently defaulting to the first.
 
   const { waitUntilExit } = render(
     <App client={client} projectId={projectId} projectName={projectName} />

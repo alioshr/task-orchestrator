@@ -171,6 +171,64 @@ describe('App', () => {
     expect(calls).toEqual([{ kind: 'task', id: 't1', target: 'CLOSED', version: 1 }]);
   });
 
+  it('starts in the project picker when no project is given', async () => {
+    const client = makeClient({
+      listProjects: async () => [
+        { id: 'p', name: 'Proj' },
+        { id: 'q', name: 'Other' },
+      ],
+    });
+    const { lastFrame } = render(<App client={client} />);
+    await tick();
+    expect(lastFrame()).toContain('Select a project');
+    expect(lastFrame()).toContain('Other');
+    expect(lastFrame()).not.toContain('Auth'); // board not shown
+  });
+
+  it('opens the picker on p and lists projects', async () => {
+    const client = makeClient({
+      listProjects: async () => [
+        { id: 'p', name: 'Proj' },
+        { id: 'q', name: 'Other' },
+      ],
+    });
+    const { lastFrame, stdin } = render(<App client={client} projectId="p" projectName="Proj" />);
+    await tick();
+    expect(lastFrame()).toContain('Auth'); // board first
+    stdin.write('p');
+    await tick();
+    expect(lastFrame()).toContain('Select a project');
+    expect(lastFrame()).toContain('Other');
+  });
+
+  it('selecting a project in the picker switches the board to it', async () => {
+    const fetched: string[] = [];
+    const otherBoard: BoardLike = {
+      project: { id: 'q', name: 'Other' },
+      features: [{ id: 'fz', name: 'Reports', status: 'NEW', priority: 'LOW', version: 1, tasks: [] }],
+    };
+    const client = makeClient({
+      listProjects: async () => [
+        { id: 'p', name: 'Proj' },
+        { id: 'q', name: 'Other' },
+      ],
+      fetchBoard: async (id) => {
+        fetched.push(id);
+        return id === 'q' ? otherBoard : board;
+      },
+    });
+    const { lastFrame, stdin } = render(<App client={client} projectId="p" projectName="Proj" />);
+    await tick();
+    stdin.write('p'); // open picker
+    await tick();
+    stdin.write('j'); // move to 'Other'
+    await tick();
+    stdin.write('\r'); // select
+    await tick();
+    expect(fetched).toContain('q');
+    expect(lastFrame()).toContain('Reports');
+  });
+
   it('quick-moves the selected feature through the client', async () => {
     const calls: Array<{ kind: string; id: string; target: string; version: number }> = [];
     const client = makeClient({

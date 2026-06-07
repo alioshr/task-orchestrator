@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Box, Text, useApp, useInput, useStdin } from 'ink';
 import { BoardView } from './components/BoardView';
 import { DetailView } from './components/DetailView';
+import { ProjectPicker } from './components/ProjectPicker';
 import { buildRows, filterBoard, type BoardLike, type BoardTask } from './view-model';
 import {
   cardToYaml,
@@ -11,7 +12,7 @@ import {
   parseNewFeatureYaml,
 } from './card-yaml';
 import { editInEditor } from './editor';
-import type { TaskDetail, TuiClient } from './client';
+import type { ProjectRef, TaskDetail, TuiClient } from './client';
 
 function findTask(board: BoardLike, id: string): BoardTask | undefined {
   for (const feature of board.features) {
@@ -25,11 +26,15 @@ function findTask(board: BoardLike, id: string): BoardTask | undefined {
 // keystrokes to the /ui client. Server state (the board) lives in the useBoard
 // hook rather than raw effects sprinkled through the component.
 
-function useBoard(client: TuiClient, projectId: string) {
+function useBoard(client: TuiClient, projectId: string | null) {
   const [board, setBoard] = useState<BoardLike | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    if (!projectId) {
+      setBoard(null);
+      return;
+    }
     try {
       setBoard(await client.fetchBoard(projectId));
       setError(null);
@@ -54,8 +59,9 @@ const QUICK_MOVE: Record<string, string> = {
 
 export interface AppProps {
   client: TuiClient;
-  projectId: string;
-  projectName: string;
+  // Initial selection. Omit (e.g. ambiguous startup) to open on the picker.
+  projectId?: string;
+  projectName?: string;
   // Injectable so the $EDITOR flows are testable without spawning an editor.
   editText?: (initial: string) => string;
 }
@@ -63,13 +69,41 @@ export interface AppProps {
 export function App({ client, projectId, projectName, editText = editInEditor }: AppProps) {
   const { exit } = useApp();
   const { isRawModeSupported, setRawMode } = useStdin();
-  const { board, error, refresh } = useBoard(client, projectId);
+  const [current, setCurrent] = useState<ProjectRef | null>(
+    projectId ? { id: projectId, name: projectName ?? projectId } : null
+  );
+  const { board, error, refresh } = useBoard(client, current?.id ?? null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [message, setMessage] = useState('');
-  const [mode, setMode] = useState<'board' | 'filter' | 'detail'>('board');
+  const [mode, setMode] = useState<'board' | 'filter' | 'detail' | 'picker'>(
+    current ? 'board' : 'picker'
+  );
   const [filterQuery, setFilterQuery] = useState('');
   const [detail, setDetail] = useState<TaskDetail | null>(null);
+  const [projects, setProjects] = useState<ProjectRef[]>([]);
+  const [pickerIndex, setPickerIndex] = useState(0);
+
+  const loadProjects = useCallback(async () => {
+    try {
+      setProjects(await client.listProjects());
+    } catch (e) {
+      setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }, [client]);
+
+  const openPicker = useCallback(async () => {
+    setPickerIndex(0);
+    setMode('picker');
+    await loadProjects();
+  }, [loadProjects]);
+
+  // Ambiguous startup (no project chosen): load the list for the opening picker.
+  useEffect(() => {
+    if (!current) void loadProjects();
+    // Mount only: subsequent picker opens go through openPicker.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openDetail = async (taskId: string) => {
     setMode('detail');
@@ -136,6 +170,7 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
   };
 
   const createFeatureFlow = async () => {
+    if (!current) return;
     const edited = runEditor(blankFeatureYaml());
     if (edited === null) return;
 
@@ -152,7 +187,7 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
     }
 
     try {
-      const created = await client.createFeature(projectId, fields as Record<string, unknown>);
+      const created = await client.createFeature(current.id, fields as Record<string, unknown>);
       await refresh();
       setExpanded((prev) => new Set(prev).add(created.id));
       setMessage(`Created feature "${fields.name}".`);
@@ -207,6 +242,36 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
     });
 
   useInput((input, key) => {
+    // Project picker: choose which project's board to show.
+    if (mode === 'picker') {
+      if (key.escape || input === 'q') {
+        if (current) setMode('board');
+        else exit(); // no project to fall back to
+        return;
+      }
+      if (projects.length === 0) return;
+      if (input === 'j' || key.downArrow) {
+        setPickerIndex((i) => Math.min(i + 1, projects.length - 1));
+        return;
+      }
+      if (input === 'k' || key.upArrow) {
+        setPickerIndex((i) => Math.max(i - 1, 0));
+        return;
+      }
+      if (key.return || input === 'l' || key.rightArrow) {
+        const chosen = projects[pickerIndex];
+        if (chosen) {
+          setCurrent(chosen);
+          setExpanded(new Set());
+          setSelectedIndex(0);
+          setMode('board');
+          setMessage(`Switched to "${chosen.name}".`);
+        }
+        return;
+      }
+      return;
+    }
+
     // Filter input mode captures text; everything else is a navigation key.
     if (mode === 'filter') {
       if (key.return) {
@@ -242,6 +307,10 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
     }
     if (input === '/') {
       setMode('filter');
+      return;
+    }
+    if (input === 'p') {
+      void openPicker();
       return;
     }
     if (input === 'r') {
@@ -309,17 +378,21 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
   });
 
   const footer =
-    mode === 'detail'
-      ? 'e edit · h/esc/q back'
-      : 'j/k move · l open/expand · h collapse · n new feature · + new task · e edit · / filter · a/x/w/N move · r refresh · q quit';
+    mode === 'picker'
+      ? 'j/k move · enter/l select · esc/q back'
+      : mode === 'detail'
+        ? 'e edit · h/esc/q back'
+        : 'j/k move · l open/expand · h collapse · n new feature · + new task · e edit · / filter · p project · a/x/w/N move · r refresh · q quit';
 
   return (
     <Box flexDirection="column">
-      {mode === 'detail' ? (
+      {mode === 'picker' ? (
+        <ProjectPicker projects={projects} selectedIndex={pickerIndex} />
+      ) : mode === 'detail' ? (
         <DetailView detail={detail} />
       ) : (
         <>
-          <BoardView projectName={projectName} rows={rows} selectedIndex={safeIndex} />
+          <BoardView projectName={current?.name ?? ''} rows={rows} selectedIndex={safeIndex} />
           {mode === 'filter' || filterQuery ? (
             <Text color={mode === 'filter' ? 'yellow' : 'gray'}>
               /{filterQuery}
