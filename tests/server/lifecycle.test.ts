@@ -1,4 +1,5 @@
-import { test, expect, beforeAll } from 'bun:test';
+import { test, expect, beforeAll, beforeEach } from 'bun:test';
+import { useTestPipelines } from '../../src/test-setup';
 import { createProject } from '../../src/repos/projects';
 import { createFeature } from '../../src/repos/features';
 import { createTask, getTask } from '../../src/repos/tasks';
@@ -12,6 +13,10 @@ const handler = buildFetchHandler();
 beforeAll(() => {
   const ensured = ensureDefaultTemplates();
   if (!ensured.success) throw new Error(`arrange: ${ensured.error}`);
+});
+
+beforeEach(() => {
+  useTestPipelines();
 });
 
 let seq = 0;

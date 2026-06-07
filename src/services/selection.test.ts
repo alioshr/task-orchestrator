@@ -6,6 +6,7 @@ import { createTask } from '../repos/tasks';
 import { execute } from '../repos/base';
 import { Priority } from '../domain/types';
 import { getNextTask } from './selection';
+import { useTestPipelines } from '../test-setup';
 
 beforeAll(() => {
   resetConfig();
@@ -24,6 +25,7 @@ beforeEach(() => {
   execute('DELETE FROM tasks', []);
   execute('DELETE FROM features', []);
   execute('DELETE FROM projects', []);
+  useTestPipelines();
 });
 
 function seedProjectFeature() {

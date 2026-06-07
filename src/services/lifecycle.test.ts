@@ -6,6 +6,7 @@ import { createTask, getTask } from '../repos/tasks';
 import { execute, queryOne } from '../repos/base';
 import { Priority } from '../domain/types';
 import { advanceEntity, blockEntity, unblockEntity, revertEntity } from './lifecycle';
+import { useTestPipelines } from '../test-setup';
 
 beforeAll(() => {
   resetConfig();
@@ -24,6 +25,7 @@ beforeEach(() => {
   execute('DELETE FROM tasks', []);
   execute('DELETE FROM features', []);
   execute('DELETE FROM projects', []);
+  useTestPipelines();
 });
 
 function mkFeature() {

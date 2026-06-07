@@ -1,19 +1,12 @@
-import { describe, it, expect, beforeAll } from 'bun:test';
+import { describe, it, expect, beforeEach } from 'bun:test';
 import { getWorkflowState } from './workflow';
-import { initConfig, resetConfig } from '../config';
+import { useTestPipelines } from '../test-setup';
 
 // Workflow service tests.
 // DB-dependent integration tests will be added in Phase 4 after repos are updated.
 
-beforeAll(() => {
-  resetConfig();
-  initConfig({
-    version: '3.0',
-    pipelines: {
-      feature: ['NEW', 'ACTIVE', 'CLOSED'],
-      task: ['NEW', 'ACTIVE', 'CLOSED'],
-    },
-  });
+beforeEach(() => {
+  useTestPipelines();
 });
 
 describe('getWorkflowState', () => {

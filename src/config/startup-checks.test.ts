@@ -5,6 +5,7 @@ import { execute } from '../repos/base';
 import { createTask } from '../repos/tasks';
 import { createFeature } from '../repos/features';
 import { Priority } from '../domain/types';
+import { useTestPipelines } from '../test-setup';
 
 beforeAll(() => {
   resetConfig();
@@ -23,6 +24,7 @@ beforeEach(() => {
   execute('DELETE FROM tasks', []);
   execute('DELETE FROM features', []);
   execute('DELETE FROM projects', []);
+  useTestPipelines();
 });
 
 describe('checkOrphanedStates', () => {

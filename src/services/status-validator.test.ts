@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'bun:test';
+import { describe, it, expect, beforeEach } from 'bun:test';
 import {
   getAllowedTransitions,
   isValidTransition,
@@ -6,16 +6,15 @@ import {
   isStatusValid,
   type ContainerType
 } from './status-validator';
-import { initConfig, resetConfig } from '../config';
+import { useTestPipelines } from '../test-setup';
 
-beforeAll(() => {
-  resetConfig();
-  initConfig({
-    version: '3.0',
-    pipelines: {
-      feature: ['NEW', 'ACTIVE', 'READY_TO_PROD', 'CLOSED'],
-      task: ['NEW', 'ACTIVE', 'TO_BE_TESTED', 'READY_TO_PROD', 'CLOSED'],
-    },
+// Per-test (not beforeAll) so this file's non-default 5-state pipeline can't
+// bleed into — or be clobbered by — other files under bun's shared-process
+// interleaving. See useTestPipelines.
+beforeEach(() => {
+  useTestPipelines({
+    feature: ['NEW', 'ACTIVE', 'READY_TO_PROD', 'CLOSED'],
+    task: ['NEW', 'ACTIVE', 'TO_BE_TESTED', 'READY_TO_PROD', 'CLOSED'],
   });
 });
 
