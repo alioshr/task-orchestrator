@@ -7,6 +7,7 @@ import { readFileSync } from 'fs';
 import { request } from './api-client';
 import { startDaemon, stopDaemon, statusDaemon } from './daemon';
 import { CliError, ExitCode } from './errors';
+import { DEFAULT_PORT } from '../defaults';
 
 export interface CommandResult {
   /** Structured payload, printed as JSON to stdout. */
@@ -35,7 +36,7 @@ function requireId(positionals: string[], index: number): string {
 
 function resolvePort(flags: Flags): number {
   const raw = typeof flags.port === 'string' ? flags.port : process.env.PORT;
-  return Number(raw) || 3000;
+  return Number(raw) || DEFAULT_PORT;
 }
 
 // --------------------------------------------------------------------------

@@ -86,7 +86,7 @@ bun run start               # run the server in the foreground directly
 ```
 
 Environment:
-- `PORT` — HTTP port the daemon listens on (default `3000`).
+- `PORT` — HTTP port the daemon listens on (default `4287`).
 - `TASK_ORCHESTRATOR_HOME` — config/db/runfile location (see Storage & paths).
 
 ## CLI

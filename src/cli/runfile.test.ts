@@ -21,12 +21,12 @@ afterEach(() => {
 
 describe('runfile', () => {
   it('round-trips pid + port + startedAt through write/read', () => {
-    writeRunfile(home, { pid: 4242, port: 3000, startedAt: '2026-06-06T00:00:00.000Z' });
+    writeRunfile(home, { pid: 4242, port: 4287, startedAt: '2026-06-06T00:00:00.000Z' });
 
     const info = readRunfile(home);
     expect(info).toEqual({
       pid: 4242,
-      port: 3000,
+      port: 4287,
       startedAt: '2026-06-06T00:00:00.000Z',
     });
   });
@@ -41,7 +41,7 @@ describe('runfile', () => {
   });
 
   it('clearRunfile removes the file and is idempotent', () => {
-    writeRunfile(home, { pid: 1, port: 3000, startedAt: 'x' });
+    writeRunfile(home, { pid: 1, port: 4287, startedAt: 'x' });
     expect(existsSync(runfilePath(home))).toBe(true);
 
     clearRunfile(home);

@@ -2,6 +2,7 @@ import React from 'react';
 import { render } from 'ink';
 import { resolveAppHome } from '../boot/app-home';
 import { startDaemon } from '../cli/daemon';
+import { DEFAULT_PORT } from '../defaults';
 import { httpTuiClient } from './client';
 import { App } from './App';
 
@@ -10,7 +11,7 @@ import { App } from './App';
 
 export async function runTui(opts: { projectId?: string; port?: number } = {}): Promise<void> {
   const home = resolveAppHome();
-  const port = opts.port ?? (Number(process.env.PORT) || 3000);
+  const port = opts.port ?? (Number(process.env.PORT) || DEFAULT_PORT);
 
   await startDaemon(home, port);
   const client = httpTuiClient(home);

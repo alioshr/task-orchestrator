@@ -1,127 +1,122 @@
 ---
 name: orchestrator-execute-v2
-description: Use to pick up and execute work from Task Orchestrator. Closes the discover→execute loop (resolve project → next task → context → start → complete) in a small bounded HTTP call count. The HTTP API is the only execute interface (there are no MCP tools).
+description: Use to execute Task Orchestrator work through the orchestrator CLI. Resolve a project, pick the next task, read context, start it, do the work, then complete or block it.
 ---
 
 # Orchestrator Execute v2
 
-Pick up the next available task and drive it to completion via the agent HTTP
-API. **Use only the endpoints below.** Do not query the database directly, and
-do not orchestrate a transition out of more than one HTTP request.
+Execute one task from Task Orchestrator through the CLI. The CLI is the agent
+interface; do not call HTTP, MCP tools, or the database directly.
 
-## Base URL
+## Command Surface
 
-`<baseUrl>` is the running server's URL (e.g. `http://localhost:3000`).
+Use `orchestrator`. If unavailable in this source checkout, use `bun run cli`
+with the same arguments.
 
-## The loop (one task)
+Run this once per session; it is idempotent:
 
-```
-1. GET  <baseUrl>/agent/projects/resolve?name=<project name>
-2. GET  <baseUrl>/agent/tasks/next?projectId=<id>
-3. GET  <baseUrl>/agent/tasks/<taskId>/context
-4. POST <baseUrl>/agent/tasks/<taskId>/start
-   ... do the work — read the bundle's task.sections + feature.sections ...
-5. POST <baseUrl>/agent/tasks/<taskId>/complete
+```bash
+orchestrator start
 ```
 
-If a task can't be completed, replace step 5 with:
+CLI stdout is machine-readable JSON. Human status lines go to stderr.
 
-```
-5'. POST <baseUrl>/agent/tasks/<taskId>/block
-    body: { "reason": "...", "blockedBy": ["<uuid?>", ...] }
-```
+## One-Task Loop
 
-## Endpoints
+If the user gives a `projectId`, use it directly. Otherwise resolve an exact,
+case-sensitive project name:
 
-### 1. `GET /agent/projects/resolve?name=<exact name>`
-
-Exact-match project lookup. `name` is required and case-sensitive.
-
-```
-200 { success: true, data: { project: { id, name } } }       // unique match
-200 { success: true, data: { project: null, reason: "NOT_FOUND" } } // no match — self-correct
-422 { success: false, code: "AMBIGUOUS_PROJECT", details: { candidates: [{id,name}, ...] } }
-422 { success: false, code: "MISSING_FIELD" }                // missing/blank name
+```bash
+orchestrator project resolve --name "<project name>" --pretty
 ```
 
-### 2. `GET /agent/tasks/next?projectId=<uuid>`
+If resolve returns `project: null`, ask the user which project to use or whether
+to create one. Execution should not create new planned work.
 
-Next NEW, unblocked task (highest priority, then lowest complexity, then
-oldest). `projectId` is required.
+If resolve fails with `AMBIGUOUS_PROJECT`, stop and ask the user which project
+to use. Do not guess.
 
-```
-200 { success: true, data: { task: { id, title, summary, priority, complexity,
-                                     status, featureId, projectId, version } } }
-200 { success: true, data: { task: null, reason: "NO_READY_TASK" } }  // success — nothing to do
-422 { success: false, code: "MISSING_FIELD" }                          // missing/malformed projectId
-```
+Pick the next ready task:
 
-### 3. `GET /agent/tasks/<id>/context`
-
-The full read bundle the executing agent needs — fetch ONCE per task:
-
-```
-200 { success: true, data: {
-        task: { id, title, summary, description?, priority, complexity, status,
-                version, blockedReason, sections: { <title>: <content>, ... } },
-        feature: { id, name, summary, description?, sections: { ... } } | null,
-        project: { id, name } | null,
-        blockedBy: [{ id, title, status }, ...],
-        blocks:    [{ id, title, status }, ...]
-      } }
-422 { success: false, code: "NOT_FOUND" }                              // unknown id
-422 { success: false, code: "MISSING_FIELD" }                          // malformed id
+```bash
+orchestrator task next --project "<project-id>" --pretty
 ```
 
-`task.sections` and `feature.sections` are the agent's instructions: read them
-both. The `version` field is informational — never echo it back to the
-lifecycle endpoints; the server handles it internally.
+If stdout has `{ "task": null, "reason": "NO_READY_TASK" }`, stop and report
+that there is no ready task.
 
-### 4. `POST /agent/tasks/<id>/start`
+Fetch context once before starting:
 
-Bodyless. Advances the task one step (NEW → ACTIVE on a fresh task).
-
-```
-200 { success: true, data: { task: { ..., status, version },
-                             transition: { from, to } } }
-422 { success: false, code: "TASK_TERMINAL" }      // already at a terminal state
-422 { success: false, code: "TASK_BLOCKED" }       // has blockers; cannot advance
-422 { success: false, code: "ILLEGAL_TRANSITION" } // no next state from current
-422 { success: false, code: "NOT_FOUND" }
-422 { success: false, code: "MISSING_FIELD" }      // malformed id
+```bash
+orchestrator task context "<task-id>" --pretty
 ```
 
-### 5. `POST /agent/tasks/<id>/complete`
+Read all of:
 
-Bodyless. Advances one step (ACTIVE → CLOSED on an active task). Same response
-shape and error codes as `/start`.
+- `task.title`, `task.summary`, `task.description`
+- `task.sections`
+- `feature.sections` when present
+- `blockedBy` and `blocks`
 
-### 5'. `POST /agent/tasks/<id>/block`
+The `version` field is informational. Never pass it to lifecycle commands.
 
-Use when the task cannot proceed.
+Start only a `NEW` task:
 
-```
-body: { "reason": "<required, non-blank>", "blockedBy": ["<uuid>", ...]  }
-```
-
-If `blockedBy` is omitted (or empty), the task is marked blocked with reason
-only ("NO_OP" blocker). Unknown blocker ids → `422 VALIDATION_ERROR`.
-
-```
-200 { success: true, data: { task: { ..., version },
-                             addedBlockers: [...], totalBlockers: [...] } }
-422 { success: false, code: "TASK_TERMINAL" | "VALIDATION_ERROR"
-                          | "MISSING_FIELD" | "NOT_FOUND" }
+```bash
+orchestrator task start "<task-id>" --pretty
 ```
 
-## Rules
+If the task is already `ACTIVE`, do not call `start`; continue the work. If it
+is terminal, stop.
 
-- **One task per loop.** Resolve project once, pick `next`, read context, work,
-  then start → (complete | block). Re-enter from step 1 for the next task.
-- **Never** create features/tasks here. That's `orchestrator-planning-v2`.
-- This HTTP API is the only execute interface — there are no MCP tools.
-- A `200` from resolve with `data.project: null, reason: "NOT_FOUND"` is the
-  no-match SUCCESS shape — re-check the project name with the user. Same for
-  `NO_READY_TASK` from `next`. (A real `422` from resolve means `MISSING_FIELD`
-  or `AMBIGUOUS_PROJECT` — those are genuine failures, not branchable success.)
-- Treat every 5xx as a server fault and stop; do not retry blindly.
+## Doing The Work
+
+Use the task sections as the source of truth:
+
+- `Implementation Plan`: primary steps
+- `Context Files`: files to inspect or edit
+- `Verification`: commands or checks to run
+- `Dependencies and Constraints`: blockers, ordering, non-goals
+- `Recommended Agent`: guidance only; execute directly unless the user asked
+  for delegation
+
+Inspect the code before editing. Keep changes scoped to the task. Do not commit
+unless the user asks.
+
+Run the verification from the task when feasible. If the task gives no command,
+run the narrowest useful tests or type checks. If verification cannot be run,
+say why and do not complete unless the user explicitly accepts that risk.
+
+## Complete Or Block
+
+After implementation and passing verification, advance the task one step:
+
+```bash
+orchestrator task complete "<task-id>" --pretty
+```
+
+Read the returned `task.status`. If the configured pipeline has more states,
+`complete` may advance to the next non-terminal state instead of `CLOSED`;
+report the transition accurately.
+
+If you cannot proceed because of missing information, external dependency, or a
+real blocker, block instead of completing:
+
+```bash
+orchestrator task block "<task-id>" --reason "<clear blocker reason>" --pretty
+```
+
+Use `block` only when you are genuinely stuck. Failed tests you can fix are not
+a blocker; keep working.
+
+## Failure Handling
+
+- Daemon down: run `orchestrator start`, then retry once.
+- `TASK_BLOCKED`: fetch context and report blockers; do not force progress.
+- `TASK_TERMINAL`: stop; the task is already done or exited.
+- `NOT_FOUND`: re-check the ID from `task next` or ask the user.
+- `MISSING_FIELD`: fix the command arguments.
+- 5xx/internal: stop and report the server fault.
+
+Run only one task per invocation unless the user explicitly asks to continue
+through the queue.

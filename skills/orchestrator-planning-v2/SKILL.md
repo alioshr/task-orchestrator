@@ -1,130 +1,147 @@
 ---
 name: orchestrator-planning-v2
-description: Use when the user describes new work (a feature/story with its tasks) to plan it into Task Orchestrator. Plans the whole story in ONE coarse HTTP call.
+description: Use when the user describes new work to plan into Task Orchestrator. Use the orchestrator CLI only, create or resolve the project, and plan the full story in one macro command.
 ---
 
 # Orchestrator Planning v2
 
-Plan an entire story — the feature, all its tasks, their template sections, and
-the BLOCKS dependencies between tasks — in **ONE** HTTP call.
+Plan one coherent story into Task Orchestrator through the CLI. The CLI is the
+agent interface; do not call HTTP, MCP tools, or the database directly.
 
-**ALWAYS plan the whole story in this ONE macro call. NEVER create
-features/tasks/sections individually.** There are no per-entity feature/task/
-section endpoints; the macro is the only planning interface.
+## Command Surface
 
-## Endpoint
+Use `orchestrator`. If unavailable in this source checkout, use `bun run cli`
+with the same arguments.
 
-```
-POST <baseUrl>/agent/stories:plan
-Content-Type: application/json
-```
+Run this once per session; it is idempotent:
 
-`<baseUrl>` is the running server's URL (e.g. `http://localhost:3000`).
-
-## Getting a `projectId`
-
-The macro needs a `projectId`. Reuse one you were given, resolve an existing
-project by name, or create a new one:
-
-```
-GET  <baseUrl>/agent/projects/resolve?name=<exact name>
-     -> 200 { success: true, data: { project: { id, name } } }              // unique match
-     -> 200 { success: true, data: { project: null, reason: "NOT_FOUND" } } // no match
-     -> 422 { success: false, code: "AMBIGUOUS_PROJECT", details: { candidates } }
-
-POST <baseUrl>/agent/projects   { "name": "...", "summary": "...", "description"?: "..." }
-     -> 201 { success: true, data: { project: { id, name } } }
-     -> 422 { success: false, code: "MISSING_FIELD" }                       // name/summary missing or blank
+```bash
+orchestrator start
 ```
 
-## Request body
+CLI stdout is machine-readable JSON. Human status lines go to stderr.
 
-```json
+## Project
+
+If the user gives a `projectId`, use it directly. Otherwise resolve an exact,
+case-sensitive project name first. If the user did not name a project, use the
+current repo or workspace name.
+
+```bash
+orchestrator project resolve --name "<project name>" --pretty
+```
+
+If stdout has `{ "project": null, "reason": "NOT_FOUND" }`, create it:
+
+```bash
+orchestrator project create --name "<project name>" --summary "<short summary>" --pretty
+```
+
+If the resolve command fails with `AMBIGUOUS_PROJECT`, stop and ask the user
+which project to use. Do not guess.
+
+## Story Macro
+
+Always plan the whole story in one `story plan` command. Never create features,
+tasks, templates, sections, or dependencies individually.
+
+Prefer stdin so no draft JSON is left in the repo:
+
+```bash
+orchestrator story plan --pretty <<'JSON'
 {
-  "projectId": "<uuid>",
-  "templateIds": { "feature": "<uuid?>", "task": "<uuid?>" },
+  "projectId": "<project-id>",
   "story": {
     "name": "...",
     "summary": "...",
-    "priority": "HIGH|MEDIUM|LOW",
-    "sections": { "Problem": "...", "Implementation Plan": "..." }
+    "priority": "HIGH",
+    "sections": {
+      "Problem": "...",
+      "Implementation Plan": "...",
+      "Context Files": "..."
+    }
   },
   "tasks": [
     {
       "title": "...",
       "summary": "...",
-      "priority": "HIGH|MEDIUM|LOW",
-      "complexity": 1,
-      "sections": { "Implementation Plan": "...", "Context Files": "...", "Verification": "..." }
+      "priority": "HIGH",
+      "complexity": 3,
+      "sections": {
+        "Implementation Plan": "...",
+        "Context Files": "...",
+        "Verification": "...",
+        "Dependencies and Constraints": "...",
+        "Recommended Agent": "codex"
+      }
     }
   ],
   "dependencies": [
     { "fromTaskIndex": 0, "toTaskIndex": 1, "type": "BLOCKS" }
   ]
 }
+JSON
 ```
 
-- **Required:** `projectId`; `story.name`, `story.summary`, `story.priority`;
-  each task's `title`, `summary`, `priority`, `complexity`.
-- **`templateIds`** is optional — omit it to use the server's default
-  templates (recommended).
-- **`dependencies`** is optional. `{ fromTaskIndex: A, toTaskIndex: B, type: "BLOCKS" }`
-  means task A blocks task B (indices into the `tasks` array). `type` must be
-  `"BLOCKS"`.
-- **`priority` MUST be exactly one of `HIGH`, `MEDIUM`, `LOW`.** Any other value
-  is rejected with `422 MISSING_FIELD`; fix it and resend the macro call.
+`templateIds` is optional; omit it unless the user explicitly requires a
+specific template. The server applies default templates.
 
-## Sections to fill (default templates)
+## Required Sections
 
-Use exactly these section titles. Required sections must be non-blank.
+Use these exact section titles.
 
-**Story (feature):**
+Story sections:
 
-| Section | Required |
-|---|---|
-| Problem | yes |
-| Implementation Plan | yes |
-| Context Files | no |
+- `Problem` required
+- `Implementation Plan` required
+- `Context Files` optional
 
-**Task:**
+Task sections:
 
-| Section | Required |
-|---|---|
-| Implementation Plan | yes |
-| Context Files | yes |
-| Verification | yes |
-| Dependencies and Constraints | no |
-| Recommended Agent | no |
+- `Implementation Plan` required
+- `Context Files` required
+- `Verification` required
+- `Dependencies and Constraints` optional
+- `Recommended Agent` optional
 
-Section content is plain text only: no markdown headings, bullets, tables, or
-code fences; real newlines, never `\n` literals. Be concrete — file paths,
-commands, actionable steps.
+Section content should be plain text: concrete file paths, commands, decisions,
+and constraints. Avoid markdown headings, tables, and code fences inside section
+bodies.
 
-## Reading the response
+## Planning Quality
 
-**200** → `{ "success": true, "data": { "feature", "tasks", "templateIdsUsed",
-"sectionsLeftEmpty" } }`. **This 200 body IS the verification artifact.** It
-confirms the feature, every task (in input order), the templates used, and
-which optional sections were left empty. **Do NOT make any extra read call** —
-this 200 body is the planning artifact. Planning is done.
+Before planning, inspect the repo enough to produce executable tasks. Do not
+invent file paths when a quick search can verify them.
 
-**422** → `{ "success": false, "code", "error", "details" }`. Nothing was
-persisted (validate-before-write). Fix the request from `details` and resend
-the ONE corrected macro call:
+Make tasks independently executable where possible. Add a `BLOCKS` dependency
+only when task B cannot reasonably start before task A is complete; do not chain
+tasks just for ordering preference.
 
-- `code: "UNKNOWN_SECTION"` → you used a section title that does not exist.
-  `details.allowedSectionTitles` lists the only valid titles for that
-  `details.entity` — rebuild `sections` using exactly those.
-- `code: "MISSING_REQUIRED_SECTION"` → `details.missingRequiredSections` lists
-  required sections you left blank/missing — fill them.
-- `code: "MISSING_FIELD"` → a required field is absent or the body shape is
-  wrong; `error` says which.
-- `code: "BAD_TEMPLATE"` → an explicit `templateIds` value is disabled or
-  targets the wrong entity type; omit `templateIds` to use defaults.
-- `code: "INVALID_DEPENDENCY"` → a `dependencies` entry is structurally wrong
-  (index out of range, `from === to`, or `type !== "BLOCKS"`).
+Use complexity `1` to `10`. Prefer:
 
-**500** → `{ "success": false, "error" }` — server fault, nothing persisted.
+- `1-2`: tiny, localized work
+- `3-5`: normal implementation or focused test work
+- `6-8`: cross-module or uncertain work
+- `9-10`: broad, risky, or research-heavy work
 
-Self-correcting from a 422 (using `details`) and resending is still ONE more
-macro call — never fall back to per-entity creation.
+Use `Recommended Agent` sparingly:
+
+- `codex` for repo-local implementation, tests, and refactors
+- `opus` for ambiguous design, deep review, or high-context reasoning
+- `sonnet` for straightforward implementation or test-writing
+
+## Response Handling
+
+On success, the command stdout is the planning artifact. It contains the
+created feature, tasks, templates used, and optional sections left empty. Do not
+make extra verification reads.
+
+On validation failure, fix the JSON and resend one corrected macro call:
+
+- `UNKNOWN_SECTION`: use only the allowed section titles in `details`
+- `MISSING_REQUIRED_SECTION`: fill every listed required section
+- `MISSING_FIELD`: add or correct the named field
+- `BAD_TEMPLATE`: omit `templateIds` unless the user provided the template
+- `INVALID_DEPENDENCY`: fix task indices, self-dependencies, or type
+
+On 5xx/internal errors, stop and report the server fault.

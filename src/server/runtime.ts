@@ -7,6 +7,7 @@
 import { runMigrations } from '../db/migrate';
 import { initConfig } from '../config';
 import { ensureDefaultTemplates } from '../compose/ensure-defaults';
+import { DEFAULT_PORT } from '../defaults';
 import { createServer } from './http';
 
 export function startServer(): void {
@@ -29,9 +30,8 @@ export function startServer(): void {
     process.exit(1);
   }
 
-  const port = Number(process.env.PORT) || 3000;
+  const port = Number(process.env.PORT) || DEFAULT_PORT;
   const server = createServer(port);
 
   console.error(`[task-orchestrator] listening on ${server.url}`);
 }
-
