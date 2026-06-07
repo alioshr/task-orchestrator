@@ -46,6 +46,29 @@ describe('App', () => {
     expect(lastFrame()).toContain('Login');
   });
 
+  it('filters the board by typed query', async () => {
+    const twoFeatures: BoardLike = {
+      project: { id: 'p', name: 'Proj' },
+      features: [
+        { id: 'f1', name: 'Auth', status: 'ACTIVE', priority: 'HIGH', tasks: [] },
+        { id: 'f2', name: 'Billing', status: 'NEW', priority: 'LOW', tasks: [] },
+      ],
+    };
+    const client = makeClient({ fetchBoard: async () => twoFeatures });
+    const { lastFrame, stdin } = render(<App client={client} projectId="p" projectName="Proj" />);
+    await tick();
+    expect(lastFrame()).toContain('Auth');
+    expect(lastFrame()).toContain('Billing');
+
+    stdin.write('/');
+    await tick();
+    stdin.write('bil');
+    await tick();
+
+    expect(lastFrame()).toContain('Billing');
+    expect(lastFrame()).not.toContain('Auth');
+  });
+
   it('quick-moves the selected task through the client', async () => {
     const calls: Array<{ kind: string; id: string; target: string; version: number }> = [];
     const client = makeClient({

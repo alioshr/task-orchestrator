@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Box, Text, useApp, useInput, useStdin } from 'ink';
 import { BoardView } from './components/BoardView';
-import { buildRows, type BoardLike, type BoardTask } from './view-model';
+import { buildRows, filterBoard, type BoardLike, type BoardTask } from './view-model';
 import { cardToYaml, parseCardYaml } from './card-yaml';
 import { editInEditor } from './editor';
 import type { TuiClient } from './client';
@@ -58,6 +58,8 @@ export function App({ client, projectId, projectName }: AppProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [message, setMessage] = useState('');
+  const [mode, setMode] = useState<'board' | 'filter'>('board');
+  const [filterQuery, setFilterQuery] = useState('');
 
   const editTaskCard = async (taskId: string) => {
     if (!board) return;
@@ -106,7 +108,7 @@ export function App({ client, projectId, projectName }: AppProps) {
     }
   };
 
-  const rows = board ? buildRows(board, expanded) : [];
+  const rows = board ? buildRows(filterBoard(board, filterQuery), expanded) : [];
   const safeIndex = rows.length === 0 ? 0 : Math.min(selectedIndex, rows.length - 1);
   const selected = rows[safeIndex];
 
@@ -126,8 +128,27 @@ export function App({ client, projectId, projectName }: AppProps) {
     });
 
   useInput((input, key) => {
+    // Filter input mode captures text; everything else is a navigation key.
+    if (mode === 'filter') {
+      if (key.return) {
+        setMode('board');
+      } else if (key.escape) {
+        setMode('board');
+        setFilterQuery('');
+      } else if (key.backspace || key.delete) {
+        setFilterQuery((q) => q.slice(0, -1));
+      } else if (input && !key.ctrl && !key.meta) {
+        setFilterQuery((q) => q + input);
+      }
+      return;
+    }
+
     if (input === 'q' || (key.ctrl && input === 'c')) {
       exit();
+      return;
+    }
+    if (input === '/') {
+      setMode('filter');
       return;
     }
     if (input === 'r') {
@@ -182,9 +203,15 @@ export function App({ client, projectId, projectName }: AppProps) {
   return (
     <Box flexDirection="column">
       <BoardView projectName={projectName} rows={rows} selectedIndex={safeIndex} />
+      {mode === 'filter' || filterQuery ? (
+        <Text color={mode === 'filter' ? 'yellow' : 'gray'}>
+          /{filterQuery}
+          {mode === 'filter' ? '█' : '  (esc clears)'}
+        </Text>
+      ) : null}
       <Box marginTop={1}>
         <Text dimColor>
-          j/k move · l/h expand · e edit · a active · x close · w wni · N new · r refresh · q quit
+          j/k move · l/h expand · e edit · / filter · a active · x close · w wni · N new · r refresh · q quit
         </Text>
       </Box>
       {error ? <Text color="red">! {error}</Text> : null}
