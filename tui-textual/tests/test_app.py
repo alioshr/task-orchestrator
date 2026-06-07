@@ -294,6 +294,38 @@ async def test_new_task_creates_under_the_cursor_feature():
         assert fields["complexity"] == 2
 
 
+async def test_quick_move_in_table_view_acts_on_highlighted_row():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("t")  # toggle to the task table
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await pilot.press("a")  # ACTIVE on the highlighted row (t1)
+        await settle(app)
+        assert client.moved == [("task", "t1", "ACTIVE", 1)]
+
+
+async def test_command_palette_includes_board_actions():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test():
+        titles = [c.title for c in app.get_system_commands(app.screen)]
+        for expected in ["New feature", "New task", "Edit card", "Close card", "Abandon card", "Revert card"]:
+            assert expected in titles
+
+
+async def test_board_action_command_runs_the_action():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("down")  # cursor on feature f1
+        command = next(c for c in app.get_system_commands(app.screen) if c.title == "Mark active")
+        command.callback()
+        await settle(app)
+        assert client.moved == [("feature", "f1", "ACTIVE", 2)]
+
+
 async def test_revert_sends_revert_with_version():
     client = StubClient([])
     app = OrchestratorTUI(client=client, project_id="p")

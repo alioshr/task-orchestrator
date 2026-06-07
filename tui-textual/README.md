@@ -41,8 +41,11 @@ uv run pytest
 Master-detail board: move the cursor and the right pane re-renders the
 highlighted card's sections live. `e` edit (in-app form) · `n` new feature ·
 `+` new task · `a`/`N` quick-move · `x`/`w` close/abandon (these confirm first) ·
-`b` revert · `q` quit · `^p` command palette. In the edit form: `ctrl+s` save ·
-`esc` cancel.
+`b` revert · `t` toggle Tree/Table view · `s` sort the table · `q` quit. In the
+edit form: `ctrl+s` save · `esc` cancel.
+
+**Command palette (`ctrl+p`):** fuzzy-jump to any feature or task by name, and run
+board actions (new/edit/move/revert/refresh) without leaving the keyboard.
 
 ## Status
 
@@ -51,6 +54,8 @@ follows the cursor) replaces screen-stacking, and edit/create happen in an
 **in-app modal form** (Input/Select/TextArea per section) — no $EDITOR suspend.
 Every CLI call runs **off the event loop** in a worker, so the UI never blocks:
 cursor-move detail fetches are exclusive (latest wins), mutations show a spinner
-and raise a success/error **toast**. Picker → board (Kanagawa Lotus theme,
-status/priority badges) · sections render as Markdown in place · quick-move +
-revert.
+and raise a success/error **toast**. A `ctrl+p` **command palette** fuzzy-jumps to
+any card and runs board actions; `t` toggles a sortable **DataTable** view of
+tasks (both drive the same detail pane and mutation keys). Picker → board
+(Kanagawa Lotus theme, status/priority badges) · sections render as Markdown in
+place · quick-move + revert.

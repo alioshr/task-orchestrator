@@ -7,9 +7,10 @@ the app is driven in tests with a stub and never spawns a process.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Iterable, Optional
 
-from textual.app import App
+from textual.app import App, SystemCommand
+from textual.screen import Screen
 from textual.theme import Theme
 
 from .screens.board import BoardScreen
@@ -57,3 +58,27 @@ class OrchestratorTUI(App):
             self.push_screen(BoardScreen(self._client.board(self._project_id), self._client))
         else:
             self.push_screen(PickerScreen(self._client))
+
+    def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
+        yield from super().get_system_commands(screen)
+        if not isinstance(screen, BoardScreen):
+            return
+        yield SystemCommand("New feature", "Create a feature", screen.action_new_feature)
+        yield SystemCommand(
+            "New task", "Create a task under the cursor's feature", screen.action_new_task
+        )
+        yield SystemCommand("Edit card", "Edit the highlighted card", screen.action_edit)
+        yield SystemCommand(
+            "Mark active", "Move the highlighted card to ACTIVE",
+            lambda: screen.action_quick_move("ACTIVE"),
+        )
+        yield SystemCommand(
+            "Close card", "Move the highlighted card to CLOSED",
+            lambda: screen.action_quick_move("CLOSED"),
+        )
+        yield SystemCommand(
+            "Abandon card", "Move the highlighted card to WILL_NOT_IMPLEMENT",
+            lambda: screen.action_quick_move("WILL_NOT_IMPLEMENT"),
+        )
+        yield SystemCommand("Revert card", "Revert the highlighted card one step", screen.action_revert)
+        yield SystemCommand("Refresh board", "Reload the board from the daemon", screen.action_refresh)
