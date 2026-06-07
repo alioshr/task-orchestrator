@@ -9,6 +9,8 @@ export interface BoardTask {
   priority: string;
   version: number;
   complexity?: number;
+  summary?: string;
+  description?: string | null;
   blockedBy?: string[];
 }
 

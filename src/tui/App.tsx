@@ -1,8 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Box, Text, useApp, useInput } from 'ink';
+import { Box, Text, useApp, useInput, useStdin } from 'ink';
 import { BoardView } from './components/BoardView';
-import { buildRows, type BoardLike } from './view-model';
+import { buildRows, type BoardLike, type BoardTask } from './view-model';
+import { cardToYaml, parseCardYaml } from './card-yaml';
+import { editInEditor } from './editor';
 import type { TuiClient } from './client';
+
+function findTask(board: BoardLike, id: string): BoardTask | undefined {
+  for (const feature of board.features) {
+    const task = feature.tasks.find((t) => t.id === id);
+    if (task) return task;
+  }
+  return undefined;
+}
 
 // Container: owns UI state (selection, expanded set, status line) and wires
 // keystrokes to the /ui client. Server state (the board) lives in the useBoard
@@ -43,10 +53,58 @@ export interface AppProps {
 
 export function App({ client, projectId, projectName }: AppProps) {
   const { exit } = useApp();
+  const { isRawModeSupported, setRawMode } = useStdin();
   const { board, error, refresh } = useBoard(client, projectId);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [message, setMessage] = useState('');
+
+  const editTaskCard = async (taskId: string) => {
+    if (!board) return;
+    const full = findTask(board, taskId);
+    if (!full) return;
+
+    const yaml = cardToYaml({
+      id: full.id,
+      status: full.status,
+      title: full.title,
+      summary: full.summary ?? '',
+      description: full.description ?? '',
+      priority: full.priority,
+      complexity: full.complexity ?? 1,
+    });
+
+    let edited: string;
+    try {
+      if (isRawModeSupported) setRawMode(false);
+      edited = editInEditor(yaml);
+    } catch (e) {
+      setMessage(`✗ editor: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    } finally {
+      if (isRawModeSupported) setRawMode(true);
+    }
+
+    let fields;
+    try {
+      fields = parseCardYaml(edited);
+    } catch (e) {
+      setMessage(`✗ invalid YAML: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (Object.keys(fields).length === 0) {
+      setMessage('No changes.');
+      return;
+    }
+
+    try {
+      await client.editTask(full.id, fields as Record<string, unknown>, full.version);
+      await refresh();
+      setMessage(`Edited "${full.title}".`);
+    } catch (e) {
+      setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
 
   const rows = board ? buildRows(board, expanded) : [];
   const safeIndex = rows.length === 0 ? 0 : Math.min(selectedIndex, rows.length - 1);
@@ -98,6 +156,15 @@ export function App({ client, projectId, projectName }: AppProps) {
       return;
     }
 
+    if (input === 'e') {
+      if (selected.kind !== 'task') {
+        setMessage('Edit (e) applies to a task.');
+        return;
+      }
+      void editTaskCard(selected.id);
+      return;
+    }
+
     const target = QUICK_MOVE[input];
     if (target) {
       if (selected.kind !== 'task') {
@@ -117,7 +184,7 @@ export function App({ client, projectId, projectName }: AppProps) {
       <BoardView projectName={projectName} rows={rows} selectedIndex={safeIndex} />
       <Box marginTop={1}>
         <Text dimColor>
-          j/k move · l/h expand · a active · x close · w wni · N new · r refresh · q quit
+          j/k move · l/h expand · e edit · a active · x close · w wni · N new · r refresh · q quit
         </Text>
       </Box>
       {error ? <Text color="red">! {error}</Text> : null}
