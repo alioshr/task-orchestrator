@@ -40,7 +40,7 @@ import { startTask, completeTask, blockTask } from '../agent/lifecycle';
 import { projectBoard, projectsList } from '../ui/board';
 import { moveEntityHandler, revertEntityHandler } from '../ui/move';
 import { editTaskHandler, editFeatureHandler } from '../ui/edit';
-import { taskDetail } from '../ui/detail';
+import { taskDetail, featureDetail } from '../ui/detail';
 import { createFeatureHandler, createTaskHandler } from '../ui/create';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
@@ -242,6 +242,12 @@ export function buildFetchHandler(): (
         const detailMatch = url.pathname.match(/^\/ui\/tasks\/([^/]+)$/);
         if (detailMatch) {
           const { status, body } = taskDetail(detailMatch[1]!);
+          return json(status, body);
+        }
+        // Human-client feature detail (feature + sections).
+        const featureDetailMatch = url.pathname.match(/^\/ui\/features\/([^/]+)$/);
+        if (featureDetailMatch) {
+          const { status, body } = featureDetail(featureDetailMatch[1]!);
           return json(status, body);
         }
       }

@@ -30,6 +30,15 @@ export interface CardSection {
   content: string;
 }
 
+// Below the `---` separator: editable section bodies as `## <title>` blocks.
+// Headings map back to sections by title (content-only; renaming a heading does
+// NOT rename the section — unknown titles are ignored by the backend).
+function withSections(fields: string, sections?: CardSection[]): string {
+  if (!sections || sections.length === 0) return fields;
+  const body = sections.map((s) => `## ${s.title}\n\n${s.content}\n`).join('\n');
+  return `${fields}---\n${body}`;
+}
+
 export function cardToYaml(card: CardEditableInput, sections?: CardSection[]): string {
   const editable = {
     title: card.title,
@@ -47,17 +56,35 @@ export function cardToYaml(card: CardEditableInput, sections?: CardSection[]): s
       '',
     ].join('\n');
 
-  const fields = header + stringify(editable);
+  return withSections(header + stringify(editable), sections);
+}
 
-  if (!sections || sections.length === 0) {
-    return fields;
-  }
+export interface FeatureCardInput {
+  id?: string;
+  status?: string;
+  name: string;
+  summary: string;
+  description?: string | null;
+  priority: string;
+}
 
-  // Below the `---` separator: editable section bodies as `## <title>` blocks.
-  // Headings map back to sections by title (content-only; renaming a heading
-  // does NOT rename the section — unknown titles are ignored by the backend).
-  const body = sections.map((s) => `## ${s.title}\n\n${s.content}\n`).join('\n');
-  return `${fields}---\n${body}`;
+export function featureCardToYaml(card: FeatureCardInput, sections?: CardSection[]): string {
+  const editable = {
+    name: card.name,
+    priority: card.priority,
+    summary: card.summary ?? '',
+    description: card.description ?? '',
+  };
+
+  const header =
+    [
+      '# Edit the fields below, then save and quit. Lines starting with # are ignored.',
+      `# id: ${card.id ?? '(new)'}    status: ${card.status ?? '(n/a)'}  (read-only)`,
+      '# priority: HIGH | MEDIUM | LOW',
+      '',
+    ].join('\n');
+
+  return withSections(header + stringify(editable), sections);
 }
 
 // Blank "new card" templates for the creation flow ($EDITOR on an empty card).
@@ -119,15 +146,18 @@ export interface EditCard {
   sections: Record<string, string>;
 }
 
-// Parse a saved edit card (fields above a `---` separator, `## <title>` section
-// bodies below it) into a partial field edit plus a title→content section map.
-// With no separator the whole text is treated as fields and sections is empty.
-export function parseEditCard(text: string): EditCard {
+export interface FeatureEditCard {
+  fields: NewFeatureFields;
+  sections: Record<string, string>;
+}
+
+// Split a saved edit card into its field front-matter (above the first `---`
+// line) and a title→content section map (`## <title>` blocks below it). With no
+// separator the whole text is treated as front-matter and sections is empty.
+function splitCard(text: string): { frontMatter: string; sections: Record<string, string> } {
   const lines = text.split('\n');
   const sep = lines.findIndex((l) => l.trim() === '---');
-
   const frontMatter = sep === -1 ? text : lines.slice(0, sep).join('\n');
-  const fields = parseCardYaml(frontMatter);
 
   const sections: Record<string, string> = {};
   if (sep !== -1) {
@@ -149,7 +179,19 @@ export function parseEditCard(text: string): EditCard {
     flush();
   }
 
-  return { fields, sections };
+  return { frontMatter, sections };
+}
+
+// Parse a saved task edit card into a partial field edit plus a section map.
+export function parseEditCard(text: string): EditCard {
+  const { frontMatter, sections } = splitCard(text);
+  return { fields: parseCardYaml(frontMatter), sections };
+}
+
+// Same, for a feature card (fields use `name`, not `title`, and no complexity).
+export function parseFeatureEditCard(text: string): FeatureEditCard {
+  const { frontMatter, sections } = splitCard(text);
+  return { fields: parseNewFeatureYaml(frontMatter), sections };
 }
 
 export function parseCardYaml(text: string): CardEdit {

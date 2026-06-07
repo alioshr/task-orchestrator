@@ -32,6 +32,19 @@ export interface TaskDetail {
   sections: DetailSection[];
 }
 
+export interface FeatureDetail {
+  feature: {
+    id: string;
+    name: string;
+    status: string;
+    priority: string;
+    summary?: string;
+    description?: string | null;
+    version: number;
+  };
+  sections: DetailSection[];
+}
+
 // Unwrapped /ui move response. `affectedDependents` is populated when the move
 // lands on WILL_NOT_IMPLEMENT (terminate): those dependents are NOT auto-unblocked
 // and need manual reassessment, so the TUI warns about them.
@@ -45,9 +58,16 @@ export interface TuiClient {
   listProjects(): Promise<ProjectRef[]>;
   fetchBoard(projectId: string): Promise<BoardLike>;
   fetchTaskDetail(id: string): Promise<TaskDetail>;
+  fetchFeatureDetail(id: string): Promise<FeatureDetail>;
   move(kind: 'task' | 'feature', id: string, targetStatus: string, version: number): Promise<MoveOutcome>;
   revert(kind: 'task' | 'feature', id: string, version: number): Promise<void>;
   editTask(
+    id: string,
+    fields: Record<string, unknown>,
+    version: number,
+    sections?: Record<string, string>
+  ): Promise<void>;
+  editFeature(
     id: string,
     fields: Record<string, unknown>,
     version: number,
@@ -69,6 +89,9 @@ export function httpTuiClient(home: string): TuiClient {
     async fetchTaskDetail(id) {
       return (await request(home, `/ui/tasks/${encodeURIComponent(id)}`)) as TaskDetail;
     },
+    async fetchFeatureDetail(id) {
+      return (await request(home, `/ui/features/${encodeURIComponent(id)}`)) as FeatureDetail;
+    },
     async move(kind, id, targetStatus, version) {
       const path = kind === 'task' ? `/ui/tasks/${id}/moveTo` : `/ui/features/${id}/moveTo`;
       return (await request(home, path, { method: 'POST', body: { targetStatus, version } })) as MoveOutcome;
@@ -79,6 +102,12 @@ export function httpTuiClient(home: string): TuiClient {
     },
     async editTask(id, fields, version, sections) {
       await request(home, `/ui/tasks/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: { ...fields, version, ...(sections ? { sections } : {}) },
+      });
+    },
+    async editFeature(id, fields, version, sections) {
+      await request(home, `/ui/features/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: { ...fields, version, ...(sections ? { sections } : {}) },
       });

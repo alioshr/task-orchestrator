@@ -3,6 +3,8 @@ import {
   cardToYaml,
   parseCardYaml,
   parseEditCard,
+  featureCardToYaml,
+  parseFeatureEditCard,
   blankFeatureYaml,
   blankTaskYaml,
   parseNewFeatureYaml,
@@ -192,6 +194,46 @@ describe('section-aware edit card', () => {
     expect(parseEditCard('title: Just fields\npriority: LOW\n')).toEqual({
       fields: { title: 'Just fields', priority: 'LOW' },
       sections: {},
+    });
+  });
+});
+
+describe('feature edit card', () => {
+  const feature = {
+    id: 'f1',
+    status: 'ACTIVE',
+    name: 'User Authentication',
+    summary: 'Login & signup',
+    description: '',
+    priority: 'HIGH',
+  };
+
+  it('featureCardToYaml uses name (not title), has no complexity, and appends sections', () => {
+    const yaml = featureCardToYaml(feature, [{ title: 'Overview', content: 'the feature' }]);
+    expect(yaml).toContain('name: User Authentication');
+    expect(yaml).not.toContain('title:');
+    expect(yaml).not.toContain('complexity');
+    expect(yaml).toContain('\n---\n');
+    expect(yaml).toContain('## Overview');
+    expect(yaml).toContain('the feature');
+  });
+
+  it('round-trips feature fields + sections via parseFeatureEditCard', () => {
+    const parsed = parseFeatureEditCard(
+      featureCardToYaml(feature, [
+        { title: 'Overview', content: 'the feature' },
+        { title: 'Notes', content: 'line one\nline two' },
+      ])
+    );
+    expect(parsed.fields).toEqual({
+      name: 'User Authentication',
+      summary: 'Login & signup',
+      description: '',
+      priority: 'HIGH',
+    });
+    expect(parsed.sections).toEqual({
+      Overview: 'the feature',
+      Notes: 'line one\nline two',
     });
   });
 });

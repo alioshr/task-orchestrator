@@ -8,12 +8,14 @@ import {
   cardToYaml,
   parseCardYaml,
   parseEditCard,
+  featureCardToYaml,
+  parseFeatureEditCard,
   blankFeatureYaml,
   blankTaskYaml,
   parseNewFeatureYaml,
 } from './card-yaml';
 import { editInEditor } from './editor';
-import type { ProjectRef, TaskDetail, TuiClient } from './client';
+import type { FeatureDetail, ProjectRef, TaskDetail, TuiClient } from './client';
 
 // Container: owns UI state (selection, expanded set, status line) and wires
 // keystrokes to the /ui client. Server state (the board) lives in the useBoard
@@ -169,6 +171,56 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
       await client.editTask(t.id, fields as Record<string, unknown>, t.version, sections);
       await refresh();
       setMessage(`Edited "${t.title}".`);
+    } catch (e) {
+      setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const editFeatureCard = async (featureId: string) => {
+    // Like editTaskCard, but features carry `name` (not title) and have no
+    // complexity; section bodies only come from the feature detail endpoint.
+    let detail: FeatureDetail;
+    try {
+      detail = await client.fetchFeatureDetail(featureId);
+    } catch (e) {
+      setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const f = detail.feature;
+
+    const yaml = featureCardToYaml(
+      {
+        id: f.id,
+        status: f.status,
+        name: f.name,
+        summary: f.summary ?? '',
+        description: f.description ?? '',
+        priority: f.priority,
+      },
+      [...detail.sections]
+        .sort((a, b) => a.ordinal - b.ordinal)
+        .map((s) => ({ title: s.title, content: s.content }))
+    );
+
+    const edited = runEditor(yaml);
+    if (edited === null) return;
+
+    let fields, sections;
+    try {
+      ({ fields, sections } = parseFeatureEditCard(edited));
+    } catch (e) {
+      setMessage(`✗ invalid YAML: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (Object.keys(fields).length === 0 && Object.keys(sections).length === 0) {
+      setMessage('No changes.');
+      return;
+    }
+
+    try {
+      await client.editFeature(f.id, fields as Record<string, unknown>, f.version, sections);
+      await refresh();
+      setMessage(`Edited "${f.name}".`);
     } catch (e) {
       setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -363,11 +415,8 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
     }
 
     if (input === 'e') {
-      if (selected.kind !== 'task') {
-        setMessage('Edit (e) applies to a task.');
-        return;
-      }
-      void editTaskCard(selected.id);
+      if (selected.kind === 'feature') void editFeatureCard(selected.id);
+      else void editTaskCard(selected.id);
       return;
     }
 

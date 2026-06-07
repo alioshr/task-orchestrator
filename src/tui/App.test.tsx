@@ -27,9 +27,14 @@ function makeClient(over: Partial<TuiClient> = {}): TuiClient {
       task: { id, title: 'Login', status: 'NEW', priority: 'HIGH', version: 1, summary: 'log in' },
       sections: [{ title: 'Implementation Plan', usageDescription: 'how', content: 'plan body', ordinal: 0 }],
     }),
+    fetchFeatureDetail: async (id) => ({
+      feature: { id, name: 'Auth', status: 'ACTIVE', priority: 'HIGH', version: 2, summary: 'authy' },
+      sections: [{ title: 'Overview', usageDescription: 'why', content: 'auth body', ordinal: 0 }],
+    }),
     move: async () => ({}),
     revert: async () => {},
     editTask: async () => {},
+    editFeature: async () => {},
     createFeature: async () => ({ id: 'f-new' }),
     createTask: async () => ({ id: 't-new' }),
     ...over,
@@ -214,6 +219,42 @@ describe('App', () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]!.fields).toMatchObject({ title: 'Relogin' });
+  });
+
+  it('edits a feature section body through the card and sends it to editFeature', async () => {
+    const calls: Array<{
+      id: string;
+      fields: Record<string, unknown>;
+      version: number;
+      sections?: Record<string, string>;
+    }> = [];
+    let shown = '';
+    const client = makeClient({
+      editFeature: async (id, fields, version, sections) => {
+        calls.push({ id, fields, version, sections });
+      },
+    });
+    const editText = (initial: string) => {
+      shown = initial;
+      return initial.replace('auth body', 'NEW auth body');
+    };
+    const { stdin } = render(
+      <App client={client} projectId="p" projectName="Proj" editText={editText} />
+    );
+    await tick();
+    // selectedIndex 0 is the feature row by default.
+    stdin.write('e'); // edit the feature card
+    await tick();
+
+    // the feature card uses `name` (not title) and carries the section body
+    expect(shown).toContain('name: Auth');
+    expect(shown).toContain('## Overview');
+    expect(shown).toContain('auth body');
+    // and the edited section reaches editFeature
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.id).toBe('f1');
+    expect(calls[0]!.version).toBe(2);
+    expect(calls[0]!.sections).toMatchObject({ Overview: 'NEW auth body' });
   });
 
   it('quick-moves the selected task through the client', async () => {
