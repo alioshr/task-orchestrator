@@ -68,6 +68,17 @@ async def test_edit_screen_save_dismisses_with_edited_payload():
         assert payload["sections"] == {"Plan": "new plan body", "Verification": "orig verify"}
 
 
+async def test_focused_section_textarea_expands():
+    app = Harness(TASK_DETAIL, "task")  # two sections
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        s0 = app.screen.query_one("#section-0", TextArea)
+        s1 = app.screen.query_one("#section-1", TextArea)
+        s0.focus()
+        await pilot.pause()
+        assert s0.size.height > s1.size.height, "focused section should grow taller"
+
+
 async def test_edit_screen_shows_a_footer_of_keys():
     app = Harness(TASK_DETAIL, "task")
     async with app.run_test() as pilot:

@@ -65,6 +65,7 @@ class EditScreen(ModalScreen):
     EditScreen .dialog-title { text-style: bold; color: $primary; margin-bottom: 1; }
     EditScreen Label { color: $secondary; margin-top: 1; }
     EditScreen TextArea { height: 6; }
+    EditScreen TextArea:focus { height: 18; }
     """
 
     def __init__(self, detail: dict, kind: str) -> None:
