@@ -1,3 +1,4 @@
+import json
 import subprocess
 
 import pytest
@@ -6,16 +7,19 @@ from orchestrator_tui.client import OrchestratorClient, OrchestratorError
 
 
 def fake_runner(returncode=0, stdout="", stderr=""):
-    """A runner stub that records the args it was called with."""
+    """A runner stub that records the args (and any stdin) it was called with."""
     calls: list[list[str]] = []
+    inputs: list = []
 
-    def run(args: list[str]) -> subprocess.CompletedProcess:
+    def run(args: list[str], input=None) -> subprocess.CompletedProcess:
         calls.append(args)
+        inputs.append(input)
         return subprocess.CompletedProcess(
             args=args, returncode=returncode, stdout=stdout, stderr=stderr
         )
 
     run.calls = calls  # type: ignore[attr-defined]
+    run.inputs = inputs  # type: ignore[attr-defined]
     return run
 
 
@@ -52,6 +56,25 @@ def test_feature_detail_passes_show_args():
 
     assert client.feature_detail("f1")["feature"]["id"] == "f1"
     assert runner.calls == [["feature", "show", "f1"]]
+
+
+def test_task_edit_pipes_json_payload_to_stdin():
+    runner = fake_runner(stdout='{"entity":{"id":"t1"}}')
+    client = OrchestratorClient(runner=runner)
+
+    payload = {"version": 2, "title": "X", "sections": {"Plan": "new"}}
+    client.edit_task("t1", payload)
+    assert runner.calls == [["task", "edit", "t1"]]
+    assert json.loads(runner.inputs[0]) == payload
+
+
+def test_feature_edit_pipes_json_payload():
+    runner = fake_runner(stdout='{"entity":{"id":"f1"}}')
+    client = OrchestratorClient(runner=runner)
+
+    client.edit_feature("f1", {"version": 1, "summary": "s"})
+    assert runner.calls == [["feature", "edit", "f1"]]
+    assert json.loads(runner.inputs[0]) == {"version": 1, "summary": "s"}
 
 
 def test_nonzero_exit_raises_orchestrator_error_from_stderr():

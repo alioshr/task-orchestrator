@@ -15,7 +15,7 @@ import json
 import subprocess
 from typing import Any, Callable, Optional
 
-Runner = Callable[[list[str]], subprocess.CompletedProcess]
+Runner = Callable[..., subprocess.CompletedProcess]
 
 
 class OrchestratorError(Exception):
@@ -28,8 +28,8 @@ class OrchestratorError(Exception):
 
 
 def _default_runner(binary: str) -> Runner:
-    def run(args: list[str]) -> subprocess.CompletedProcess:
-        return subprocess.run([binary, *args], capture_output=True, text=True)
+    def run(args: list[str], input: Optional[str] = None) -> subprocess.CompletedProcess:
+        return subprocess.run([binary, *args], capture_output=True, text=True, input=input)
 
     return run
 
@@ -38,8 +38,8 @@ class OrchestratorClient:
     def __init__(self, runner: Optional[Runner] = None, binary: str = "orchestrator") -> None:
         self._run: Runner = runner or _default_runner(binary)
 
-    def _invoke(self, args: list[str]) -> Any:
-        result = self._run(args)
+    def _invoke(self, args: list[str], input: Optional[str] = None) -> Any:
+        result = self._run(args, input)
         if result.returncode != 0:
             message = (result.stderr or "").strip() or f"orchestrator exited {result.returncode}"
             raise OrchestratorError(message, exit_code=result.returncode)
@@ -63,3 +63,9 @@ class OrchestratorClient:
 
     def revert(self, kind: str, entity_id: str, version: int):
         return self._invoke([kind, "revert", entity_id, "--version", str(version)])
+
+    def edit_task(self, task_id: str, payload: dict):
+        return self._invoke(["task", "edit", task_id], input=json.dumps(payload))
+
+    def edit_feature(self, feature_id: str, payload: dict):
+        return self._invoke(["feature", "edit", feature_id], input=json.dumps(payload))

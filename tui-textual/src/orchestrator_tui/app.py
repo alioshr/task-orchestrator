@@ -7,11 +7,12 @@ the app is driven in tests with a stub and never spawns a process.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Callable, Optional
 
 from textual.app import App
 from textual.theme import Theme
 
+from .editor import open_in_editor
 from .screens.board import BoardScreen
 from .screens.picker import PickerScreen
 
@@ -45,10 +46,21 @@ class OrchestratorTUI(App):
     }
     """
 
-    def __init__(self, client, project_id: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        client,
+        project_id: Optional[str] = None,
+        edit_text: Optional[Callable[[str], str]] = None,
+    ) -> None:
         super().__init__()
         self._client = client
         self._project_id = project_id
+        # Injectable so the $EDITOR card flow is testable without spawning an editor.
+        self.edit_text = edit_text or self._default_edit_text
+
+    def _default_edit_text(self, initial: str) -> str:
+        with self.suspend():
+            return open_in_editor(initial)
 
     def on_mount(self) -> None:
         self.register_theme(KANAGAWA_LOTUS)

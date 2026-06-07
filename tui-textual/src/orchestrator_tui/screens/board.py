@@ -11,6 +11,7 @@ from textual.app import ComposeResult
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Tree
 
+from ..card import build_card, parse_card
 from ..view import feature_label, task_label
 from .detail import DetailScreen
 
@@ -18,6 +19,7 @@ from .detail import DetailScreen
 class BoardScreen(Screen):
     BINDINGS = [
         ("q", "app.quit", "Quit"),
+        ("e", "edit", "Edit"),
         ("a", "quick_move('ACTIVE')", "→Active"),
         ("x", "quick_move('CLOSED')", "→Closed"),
         ("w", "quick_move('WILL_NOT_IMPLEMENT')", "→Won't"),
@@ -84,6 +86,30 @@ class BoardScreen(Screen):
         if not data:
             return
         self._client.revert(data["kind"], data["id"], data["version"])
+        self._reload()
+
+    def action_edit(self) -> None:
+        data = self._cursor_data()
+        if not data:
+            return
+        kind = data["kind"]
+        if kind == "task":
+            detail = self._client.task_detail(data["id"])
+        else:
+            detail = self._client.feature_detail(data["id"])
+        entity = detail[kind]
+
+        card = build_card(entity, detail.get("sections", []), kind)
+        edited = self.app.edit_text(card)
+        if edited is None:
+            return
+        parsed = parse_card(edited)
+
+        payload = {"version": entity["version"], **parsed["fields"], "sections": parsed["sections"]}
+        if kind == "task":
+            self._client.edit_task(data["id"], payload)
+        else:
+            self._client.edit_feature(data["id"], payload)
         self._reload()
 
     def _cursor_data(self) -> dict | None:

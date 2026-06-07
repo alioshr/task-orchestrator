@@ -29,6 +29,7 @@ class StubClient:
         self.detailed: list[tuple[str, str]] = []
         self.moved: list[tuple[str, str, str, int]] = []
         self.reverted: list[tuple[str, str, int]] = []
+        self.edited: list[tuple[str, str, dict]] = []
 
     def list_projects(self):
         return self._projects
@@ -39,11 +40,30 @@ class StubClient:
 
     def task_detail(self, task_id: str):
         self.detailed.append(("task", task_id))
-        return {"task": {"id": task_id, "title": "Login"}, "sections": []}
+        return {
+            "task": {
+                "id": task_id,
+                "title": "Login",
+                "priority": "HIGH",
+                "complexity": 3,
+                "summary": "s",
+                "description": "d",
+                "version": 5,
+            },
+            "sections": [{"title": "Plan", "content": "orig", "ordinal": 0}],
+        }
 
     def feature_detail(self, feature_id: str):
         self.detailed.append(("feature", feature_id))
         return {"feature": {"id": feature_id, "name": "Auth"}, "sections": []}
+
+    def edit_task(self, task_id: str, payload: dict):
+        self.edited.append(("task", task_id, payload))
+        return {}
+
+    def edit_feature(self, feature_id: str, payload: dict):
+        self.edited.append(("feature", feature_id, payload))
+        return {}
 
     def move(self, kind: str, entity_id: str, status: str, version: int):
         self.moved.append((kind, entity_id, status, version))
@@ -102,6 +122,37 @@ async def test_quick_move_sends_move_with_version_and_reloads_board():
         assert client.moved == [("task", "t1", "ACTIVE", 1)]
         # the board was re-fetched after the mutation (initial + reload)
         assert client.boarded == ["p", "p"]
+
+
+async def test_edit_task_builds_card_opens_editor_and_submits_payload():
+    client = StubClient([])
+    captured: dict = {}
+
+    def edit_text(initial: str) -> str:
+        captured["card"] = initial
+        return (
+            "title: Renamed\npriority: HIGH\ncomplexity: 3\nsummary: s\ndescription: d\n"
+            "---\n## Plan\n\nnew body\n"
+        )
+
+    app = OrchestratorTUI(client=client, project_id="p", edit_text=edit_text)
+    async with app.run_test() as pilot:
+        await pilot.press("down")  # feature
+        await pilot.press("down")  # task
+        await pilot.press("e")  # edit
+        await pilot.pause()
+
+        # the editor was handed a card built from the (freshly fetched) detail
+        assert "title: Login" in captured["card"]
+        assert "## Plan" in captured["card"]
+        # the parsed card was submitted with the detail's version + sections
+        assert len(client.edited) == 1
+        kind, entity_id, payload = client.edited[0]
+        assert (kind, entity_id) == ("task", "t1")
+        assert payload["title"] == "Renamed"
+        assert payload["sections"] == {"Plan": "new body"}
+        assert payload["version"] == 5
+        assert client.boarded == ["p", "p"]  # reloaded after the edit
 
 
 async def test_revert_sends_revert_with_version():
