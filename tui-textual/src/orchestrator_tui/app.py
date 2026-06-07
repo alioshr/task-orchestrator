@@ -54,6 +54,6 @@ class OrchestratorTUI(App):
         self.register_theme(KANAGAWA_LOTUS)
         self.theme = "kanagawa-lotus"
         if self._project_id:
-            self.push_screen(BoardScreen(self._client.board(self._project_id)))
+            self.push_screen(BoardScreen(self._client.board(self._project_id), self._client))
         else:
             self.push_screen(PickerScreen(self._client))

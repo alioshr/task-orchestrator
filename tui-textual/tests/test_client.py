@@ -36,6 +36,24 @@ def test_board_passes_project_id_and_returns_payload():
     assert runner.calls == [["board", "p"]]
 
 
+def test_task_detail_passes_show_args_and_returns_payload():
+    runner = fake_runner(stdout='{"task":{"id":"t1"},"sections":[{"title":"Plan","content":"x"}]}')
+    client = OrchestratorClient(runner=runner)
+
+    detail = client.task_detail("t1")
+    assert detail["task"]["id"] == "t1"
+    assert detail["sections"][0]["title"] == "Plan"
+    assert runner.calls == [["task", "show", "t1"]]
+
+
+def test_feature_detail_passes_show_args():
+    runner = fake_runner(stdout='{"feature":{"id":"f1"},"sections":[]}')
+    client = OrchestratorClient(runner=runner)
+
+    assert client.feature_detail("f1")["feature"]["id"] == "f1"
+    assert runner.calls == [["feature", "show", "f1"]]
+
+
 def test_nonzero_exit_raises_orchestrator_error_from_stderr():
     runner = fake_runner(returncode=3, stderr="Daemon is not running.\n")
     client = OrchestratorClient(runner=runner)

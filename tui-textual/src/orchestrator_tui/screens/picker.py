@@ -31,4 +31,4 @@ class PickerScreen(Screen):
         if index is None:
             return
         project = self._projects[index]
-        self.app.push_screen(BoardScreen(self._client.board(project["id"])))
+        self.app.push_screen(BoardScreen(self._client.board(project["id"]), self._client))

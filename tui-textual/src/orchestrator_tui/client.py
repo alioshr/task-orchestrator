@@ -51,3 +51,9 @@ class OrchestratorClient:
 
     def board(self, project_id: str) -> dict:
         return self._invoke(["board", project_id])
+
+    def task_detail(self, task_id: str) -> dict:
+        return self._invoke(["task", "show", task_id])
+
+    def feature_detail(self, feature_id: str) -> dict:
+        return self._invoke(["feature", "show", feature_id])

@@ -21,13 +21,21 @@ BOARD = {
 }
 
 
+class StubClient:
+    def task_detail(self, task_id):
+        return {"task": {"id": task_id}, "sections": []}
+
+    def feature_detail(self, feature_id):
+        return {"feature": {"id": feature_id}, "sections": []}
+
+
 class Harness(App):
     def __init__(self, board: dict) -> None:
         super().__init__()
         self._board = board
 
     def on_mount(self) -> None:
-        self.push_screen(BoardScreen(self._board))
+        self.push_screen(BoardScreen(self._board, StubClient()))
 
 
 async def test_board_screen_renders_features_and_their_tasks():
