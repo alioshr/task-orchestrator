@@ -38,7 +38,7 @@ import { nextTask } from '../agent/next-task';
 import { taskContext } from '../agent/task-context';
 import { startTask, completeTask, blockTask } from '../agent/lifecycle';
 import { projectBoard, projectsList } from '../ui/board';
-import { moveEntityHandler } from '../ui/move';
+import { moveEntityHandler, revertEntityHandler } from '../ui/move';
 import { editTaskHandler } from '../ui/edit';
 import { taskDetail } from '../ui/detail';
 import { createFeatureHandler, createTaskHandler } from '../ui/create';
@@ -299,6 +299,25 @@ export function buildFetchHandler(): (
           const containerType = taskMove ? 'task' : 'feature';
           const moveId = (taskMove ?? featureMove)![1]!;
           const { status, body } = moveEntityHandler(containerType, moveId, parsed);
+          return json(status, body);
+        }
+
+        // Human-client revert (TUI + GUI): step one pipeline state back.
+        const taskRevert = url.pathname.match(/^\/ui\/tasks\/([^/]+)\/revert$/);
+        const featureRevert = url.pathname.match(/^\/ui\/features\/([^/]+)\/revert$/);
+        if (taskRevert || featureRevert) {
+          let parsed: unknown;
+          try { parsed = await req.json(); }
+          catch {
+            return json(422, {
+              success: false,
+              code: 'MISSING_FIELD',
+              error: 'request body is not valid JSON',
+            });
+          }
+          const containerType = taskRevert ? 'task' : 'feature';
+          const revertId = (taskRevert ?? featureRevert)![1]!;
+          const { status, body } = revertEntityHandler(containerType, revertId, parsed);
           return json(status, body);
         }
 

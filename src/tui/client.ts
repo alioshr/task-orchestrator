@@ -37,6 +37,7 @@ export interface TuiClient {
   fetchBoard(projectId: string): Promise<BoardLike>;
   fetchTaskDetail(id: string): Promise<TaskDetail>;
   move(kind: 'task' | 'feature', id: string, targetStatus: string, version: number): Promise<void>;
+  revert(kind: 'task' | 'feature', id: string, version: number): Promise<void>;
   editTask(id: string, fields: Record<string, unknown>, version: number): Promise<void>;
   createFeature(projectId: string, fields: Record<string, unknown>): Promise<{ id: string }>;
   createTask(featureId: string, fields: Record<string, unknown>): Promise<{ id: string }>;
@@ -57,6 +58,10 @@ export function httpTuiClient(home: string): TuiClient {
     async move(kind, id, targetStatus, version) {
       const path = kind === 'task' ? `/ui/tasks/${id}/moveTo` : `/ui/features/${id}/moveTo`;
       await request(home, path, { method: 'POST', body: { targetStatus, version } });
+    },
+    async revert(kind, id, version) {
+      const path = kind === 'task' ? `/ui/tasks/${id}/revert` : `/ui/features/${id}/revert`;
+      await request(home, path, { method: 'POST', body: { version } });
     },
     async editTask(id, fields, version) {
       await request(home, `/ui/tasks/${encodeURIComponent(id)}`, {

@@ -366,6 +366,16 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
       return;
     }
 
+    if (input === 'b') {
+      const label = selected.kind === 'task' ? selected.title : selected.name;
+      void client
+        .revert(selected.kind, selected.id, selected.version)
+        .then(() => refresh())
+        .then(() => setMessage(`Reverted "${label}" one step`))
+        .catch((e) => setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`));
+      return;
+    }
+
     const target = QUICK_MOVE[input];
     if (target) {
       const label = selected.kind === 'task' ? selected.title : selected.name;
@@ -382,7 +392,7 @@ export function App({ client, projectId, projectName, editText = editInEditor }:
       ? 'j/k move · enter/l select · esc/q back'
       : mode === 'detail'
         ? 'e edit · h/esc/q back'
-        : 'j/k move · l open/expand · h collapse · n new feature · + new task · e edit · / filter · p project · a/x/w/N move · r refresh · q quit';
+        : 'j/k move · l open/expand · h collapse · n new feature · + new task · e edit · / filter · p project · a/x/w/N move · b revert · r refresh · q quit';
 
   return (
     <Box flexDirection="column">

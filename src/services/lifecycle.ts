@@ -6,7 +6,7 @@
  *     the next pipeline state, auto-unblocks dependents on CLOSED, and runs
  *     parent-feature side-effects when a task transitions.
  */
-import { getNextState, isTerminal, getPipelinePosition, isValidState, EXIT_STATE } from '../config';
+import { getNextState, getPrevState, isTerminal, getPipelinePosition, isValidState, EXIT_STATE } from '../config';
 import { queryOne, queryAll, execute, now, ok, err } from '../repos/base';
 import { transaction } from '../db/client';
 import { parseJsonArray, getTable, autoUnblock } from './pipeline-helpers';
@@ -226,6 +226,111 @@ export function advanceEntity(params: {
         oldStatus,
         newStatus: nextState,
         pipelinePosition: getPipelinePosition(containerType, nextState),
+        messages: sideEffects.messages,
+        unblockedEntities: sideEffects.unblockedEntities,
+        featureTransitionMsg: sideEffects.featureTransitionMsg,
+        featureUnblockedEntities: sideEffects.featureUnblockedEntities,
+      };
+    });
+
+    if ('error' in result) {
+      return err(result.error!, result.code);
+    }
+
+    return ok({
+      entity: result.entity,
+      oldStatus: result.oldStatus,
+      newStatus: result.newStatus,
+      pipelinePosition: result.pipelinePosition,
+      messages: result.messages,
+      unblockedEntities: result.unblockedEntities,
+      featureTransitionMsg: result.featureTransitionMsg,
+      featureUnblockedEntities: result.featureUnblockedEntities,
+    });
+  } catch (error: any) {
+    return err(error?.message || 'Internal error', 'INTERNAL_ERROR');
+  }
+}
+
+// ============================================================================
+// revertEntity — step a task/feature one pipeline state backward.
+// ============================================================================
+
+/**
+ * The guarded inverse of advanceEntity: move one step back along the configured
+ * pipeline via getPrevState. Refuses from a terminal state (CLOSED / WNI — reopen
+ * those with the freeform moveEntity instead) and from the first pipeline state.
+ * Version-checked; runs the SAME side-effect core so a revert behaves consistently
+ * with advance/move (the backward target is never terminal, so it is effectively
+ * a no-op there). Pipeline-aware, so it works for configured longer pipelines that
+ * the TUI's fixed quick-move keys can't express.
+ */
+export function revertEntity(params: {
+  containerType: 'task' | 'feature';
+  id: string;
+  version: number;
+}): Result<AdvanceOutcome> {
+  try {
+    const { containerType, id, version } = params;
+    const table = getTable(containerType);
+
+    const result = transaction(() => {
+      const entity = queryOne<EntityRow>(
+        `SELECT id, status, blocked_by, blocked_reason, related_to, version${containerType === 'task' ? ', feature_id' : ''} FROM ${table} WHERE id = ?`,
+        [id]
+      );
+
+      if (!entity) {
+        return { error: `${containerType} not found: ${id}`, code: 'NOT_FOUND' as const };
+      }
+      if (entity.version !== version) {
+        return {
+          error: `Version conflict: expected ${version}, found ${entity.version}`,
+          code: 'CONFLICT' as const,
+        };
+      }
+      if (isTerminal(containerType, entity.status)) {
+        return {
+          error: `Cannot revert: ${containerType} is in terminal state ${entity.status}`,
+          code: 'INVALID_OPERATION' as const,
+        };
+      }
+
+      const prevState = getPrevState(containerType, entity.status);
+      if (!prevState) {
+        return {
+          error: `Cannot revert: ${containerType} is at the first pipeline state ${entity.status}`,
+          code: 'INVALID_OPERATION' as const,
+        };
+      }
+
+      const oldStatus = entity.status;
+      const timestamp = now();
+
+      execute(
+        `UPDATE ${table} SET status = ?, version = version + 1, modified_at = ? WHERE id = ?`,
+        [prevState, timestamp, id]
+      );
+
+      const sideEffects = applyTransitionSideEffects(
+        containerType,
+        id,
+        entity.feature_id,
+        oldStatus,
+        prevState
+      );
+
+      const updated = queryOne<Record<string, unknown>>(
+        `SELECT * FROM ${table} WHERE id = ?`,
+        [id]
+      );
+
+      return {
+        success: true as const,
+        entity: updated!,
+        oldStatus,
+        newStatus: prevState,
+        pipelinePosition: getPipelinePosition(containerType, prevState),
         messages: sideEffects.messages,
         unblockedEntities: sideEffects.unblockedEntities,
         featureTransitionMsg: sideEffects.featureTransitionMsg,

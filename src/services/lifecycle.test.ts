@@ -5,7 +5,7 @@ import { createFeature, getFeature } from '../repos/features';
 import { createTask, getTask } from '../repos/tasks';
 import { execute, queryOne } from '../repos/base';
 import { Priority } from '../domain/types';
-import { advanceEntity, blockEntity, unblockEntity } from './lifecycle';
+import { advanceEntity, blockEntity, unblockEntity, revertEntity } from './lifecycle';
 
 beforeAll(() => {
   resetConfig();
@@ -120,6 +120,58 @@ describe('advanceEntity service', () => {
     // Dependent's blocked_by should now be empty.
     const row = queryOne<{ blocked_by: string }>('SELECT blocked_by FROM tasks WHERE id = ?', [dependent.id]);
     expect(row?.blocked_by).toBe('[]');
+  });
+});
+
+describe('revertEntity service', () => {
+  it('reverts a task ACTIVE -> NEW and bumps version', () => {
+    const t = mkTask();
+    advanceEntity({ containerType: 'task', id: t.id, version: 1 }); // -> ACTIVE (v2)
+    const res = revertEntity({ containerType: 'task', id: t.id, version: 2 });
+    expect(res.success).toBe(true);
+    if (!res.success) return;
+    expect(res.data.oldStatus).toBe('ACTIVE');
+    expect(res.data.newStatus).toBe('NEW');
+    expect((res.data.entity as any).status).toBe('NEW');
+    expect((res.data.entity as any).version).toBe(3);
+  });
+
+  it('rejects a version conflict with code CONFLICT', () => {
+    const t = mkTask();
+    advanceEntity({ containerType: 'task', id: t.id, version: 1 });
+    const res = revertEntity({ containerType: 'task', id: t.id, version: 999 });
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.code).toBe('CONFLICT');
+  });
+
+  it('refuses to revert from a terminal state with INVALID_OPERATION', () => {
+    const t = mkTask();
+    advanceEntity({ containerType: 'task', id: t.id, version: 1 }); // ACTIVE
+    advanceEntity({ containerType: 'task', id: t.id, version: 2 }); // CLOSED (terminal)
+    const res = revertEntity({ containerType: 'task', id: t.id, version: 3 });
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.code).toBe('INVALID_OPERATION');
+  });
+
+  it('refuses to revert from the first pipeline state with INVALID_OPERATION', () => {
+    const t = mkTask(); // NEW
+    const res = revertEntity({ containerType: 'task', id: t.id, version: 1 });
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.code).toBe('INVALID_OPERATION');
+  });
+
+  it('rejects a missing id with NOT_FOUND', () => {
+    const res = revertEntity({
+      containerType: 'task',
+      id: '00000000-0000-0000-0000-000000000000',
+      version: 1,
+    });
+    expect(res.success).toBe(false);
+    if (res.success) return;
+    expect(res.code).toBe('NOT_FOUND');
   });
 });
 

@@ -28,6 +28,7 @@ function makeClient(over: Partial<TuiClient> = {}): TuiClient {
       sections: [{ title: 'Implementation Plan', usageDescription: 'how', content: 'plan body', ordinal: 0 }],
     }),
     move: async () => {},
+    revert: async () => {},
     editTask: async () => {},
     createFeature: async () => ({ id: 'f-new' }),
     createTask: async () => ({ id: 't-new' }),
@@ -169,6 +170,24 @@ describe('App', () => {
     stdin.write('x'); // quick-move → CLOSED
     await tick();
     expect(calls).toEqual([{ kind: 'task', id: 't1', target: 'CLOSED', version: 1 }]);
+  });
+
+  it('reverts the selected entity one pipeline state on b', async () => {
+    const calls: Array<{ kind: string; id: string; version: number }> = [];
+    const client = makeClient({
+      revert: async (kind, id, version) => {
+        calls.push({ kind, id, version });
+      },
+    });
+    const { stdin } = render(<App client={client} projectId="p" projectName="Proj" />);
+    await tick();
+    stdin.write('l'); // expand feature
+    await tick();
+    stdin.write('j'); // select the task
+    await tick();
+    stdin.write('b'); // revert one step
+    await tick();
+    expect(calls).toEqual([{ kind: 'task', id: 't1', version: 1 }]);
   });
 
   it('starts in the project picker when no project is given', async () => {
