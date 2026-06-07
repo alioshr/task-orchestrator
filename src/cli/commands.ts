@@ -34,6 +34,14 @@ function requireId(positionals: string[], index: number): string {
   return v;
 }
 
+function requireIntFlag(flags: Flags, key: string): number {
+  const n = Number(requireFlag(flags, key));
+  if (!Number.isInteger(n)) {
+    throw new CliError(`--${key} must be an integer`, ExitCode.USAGE);
+  }
+  return n;
+}
+
 function resolvePort(flags: Flags): number {
   const raw = typeof flags.port === 'string' ? flags.port : process.env.PORT;
   return Number(raw) || DEFAULT_PORT;
@@ -126,6 +134,91 @@ export async function cmdTaskLifecycle(
     method: 'POST',
     body,
   });
+  return { data };
+}
+
+// --------------------------------------------------------------------------
+// Human-surface forwarders (the /ui/* board + CRUD that non-TS frontends and
+// scripts shell out to). Reads print JSON; mutations take a version flag, or a
+// JSON body via --file/stdin for the structured edit/create payloads.
+// --------------------------------------------------------------------------
+
+export async function cmdProjectList(home: string): Promise<CommandResult> {
+  return { data: await request(home, '/ui/projects') };
+}
+
+export async function cmdBoard(home: string, positionals: string[]): Promise<CommandResult> {
+  const projectId = requireId(positionals, 1);
+  return { data: await request(home, `/ui/projects/${encodeURIComponent(projectId)}/board`) };
+}
+
+export async function cmdShow(
+  home: string,
+  kind: 'task' | 'feature',
+  positionals: string[]
+): Promise<CommandResult> {
+  const id = requireId(positionals, 2);
+  return { data: await request(home, `/ui/${kind}s/${encodeURIComponent(id)}`) };
+}
+
+export async function cmdMove(
+  home: string,
+  kind: 'task' | 'feature',
+  positionals: string[],
+  flags: Flags
+): Promise<CommandResult> {
+  const id = requireId(positionals, 2);
+  const targetStatus = positionals[3];
+  if (!targetStatus) {
+    throw new CliError('missing <status>', ExitCode.USAGE);
+  }
+  const data = await request(home, `/ui/${kind}s/${encodeURIComponent(id)}/moveTo`, {
+    method: 'POST',
+    body: { targetStatus, version: requireIntFlag(flags, 'version') },
+  });
+  return { data };
+}
+
+export async function cmdRevert(
+  home: string,
+  kind: 'task' | 'feature',
+  positionals: string[],
+  flags: Flags
+): Promise<CommandResult> {
+  const id = requireId(positionals, 2);
+  const data = await request(home, `/ui/${kind}s/${encodeURIComponent(id)}/revert`, {
+    method: 'POST',
+    body: { version: requireIntFlag(flags, 'version') },
+  });
+  return { data };
+}
+
+export async function cmdEdit(
+  home: string,
+  kind: 'task' | 'feature',
+  positionals: string[],
+  flags: Flags
+): Promise<CommandResult> {
+  const id = requireId(positionals, 2);
+  const data = await request(home, `/ui/${kind}s/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: await readJsonInput(flags),
+  });
+  return { data };
+}
+
+export async function cmdCreate(
+  home: string,
+  kind: 'task' | 'feature',
+  positionals: string[],
+  flags: Flags
+): Promise<CommandResult> {
+  const parentId = requireId(positionals, 2);
+  const path =
+    kind === 'task'
+      ? `/ui/features/${encodeURIComponent(parentId)}/tasks`
+      : `/ui/projects/${encodeURIComponent(parentId)}/features`;
+  const data = await request(home, path, { method: 'POST', body: await readJsonInput(flags) });
   return { data };
 }
 
