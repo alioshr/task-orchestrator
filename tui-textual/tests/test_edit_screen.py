@@ -1,5 +1,5 @@
 from textual.app import App
-from textual.widgets import Footer, Input, Markdown, Select, TextArea
+from textual.widgets import Footer, Input, Markdown, Select, Tab, TabPane, TextArea
 
 from orchestrator_tui.screens.edit import EditScreen
 
@@ -68,15 +68,38 @@ async def test_edit_screen_save_dismisses_with_edited_payload():
         assert payload["sections"] == {"Plan": "new plan body", "Verification": "orig verify"}
 
 
-async def test_focused_section_textarea_expands():
-    app = Harness(TASK_DETAIL, "task")  # two sections
+async def test_sections_render_as_tabs():
+    app = Harness(TASK_DETAIL, "task")  # two sections: Plan, Verification
     async with app.run_test() as pilot:
         await pilot.pause()
-        s0 = app.screen.query_one("#section-0", TextArea)
-        s1 = app.screen.query_one("#section-1", TextArea)
-        s0.focus()
+        panes = app.screen.query(TabPane)
+        assert len(panes) == 2
+        labels = {str(t.label) for t in app.screen.query(Tab)}
+        assert "Plan" in labels and "Verification" in labels
+        # each section's editor still lives (queryable) inside its tab
+        assert app.screen.query_one("#section-0", TextArea)
+        assert app.screen.query_one("#section-1", TextArea)
+
+
+async def test_create_mode_has_no_section_tabs():
+    detail = {"feature": {"priority": "MEDIUM"}, "sections": []}
+    app = Harness(detail, "feature")
+    async with app.run_test() as pilot:
         await pilot.pause()
-        assert s0.size.height > s1.size.height, "focused section should grow taller"
+        assert not app.screen.query(TabPane)  # nothing to tab
+
+
+async def test_focused_description_field_expands():
+    # sections live in tabs (full height); focus-expand still helps the stacked
+    # scalar bodies like description.
+    app = Harness(TASK_DETAIL, "task")
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        desc = app.screen.query_one("#field-description", TextArea)
+        unfocused = desc.size.height
+        desc.focus()
+        await pilot.pause()
+        assert desc.size.height > unfocused, "focused field should grow taller"
 
 
 async def test_preview_toggle_swaps_sections_to_markdown_and_back():

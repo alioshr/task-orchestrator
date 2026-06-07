@@ -42,8 +42,9 @@ Master-detail board: move the cursor and the right pane re-renders the
 highlighted card's sections live. `e` edit (in-app form) · `n` new feature ·
 `+` new task · `a`/`N` quick-move · `x`/`w` close/abandon (these confirm first) ·
 `b` revert · `t` toggle Tree/Table view · `s` sort the table · `q` quit. In the
-edit form: the focused field grows tall · `ctrl+r` toggles a Markdown preview of
-the sections · `ctrl+s` save · `esc` cancel.
+edit form: scalar fields up top (focused field grows tall), each **section body
+in its own tab** · `ctrl+r` toggles a Markdown preview of the active section ·
+`ctrl+s` save · `esc` cancel.
 
 **Command palette (`ctrl+p`):** fuzzy-jump to any feature or task by name, and run
 board actions (new/edit/move/revert/refresh) without leaving the keyboard.

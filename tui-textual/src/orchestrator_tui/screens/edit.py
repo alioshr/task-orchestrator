@@ -1,10 +1,10 @@
 """In-app edit form — the modal that replaces the $EDITOR suspend.
 
 Given an entity's detail (fields + section bodies), it renders a real Textual
-form: Input for text fields, Select for priority, a TextArea per section. Saving
-(`ctrl+s`) dismisses with a payload shaped exactly like the old card flow
-(`{version, ...fields, sections: {title: body}}`); cancelling (`esc`) dismisses
-with None.
+form: scalar fields (Input/Select) stacked up top, and each section body in its
+own tab (a tall TextArea with a `ctrl+r` Markdown preview). Saving (`ctrl+s`)
+dismisses with a payload shaped like the old card flow
+(`{version, ...fields, sections: {title: body}}`); cancelling (`esc`) → None.
 """
 
 from __future__ import annotations
@@ -12,9 +12,19 @@ from __future__ import annotations
 from typing import Any
 
 from textual.app import ComposeResult
-from textual.containers import VerticalScroll
+from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Input, Label, Markdown, Select, Static, TextArea
+from textual.widgets import (
+    Footer,
+    Input,
+    Label,
+    Markdown,
+    Select,
+    Static,
+    TabbedContent,
+    TabPane,
+    TextArea,
+)
 
 from ..markdown import make_parser
 
@@ -67,14 +77,18 @@ class EditScreen(ModalScreen):
     }
     EditScreen .dialog-title { text-style: bold; color: $primary; margin-bottom: 1; }
     EditScreen Label { color: $secondary; margin-top: 1; }
-    EditScreen TextArea { height: 6; }
-    EditScreen TextArea:focus { height: 18; }
+    /* Scalar fields up top — capped so the section tabs always get room. */
+    EditScreen #fields { height: auto; max-height: 55%; }
+    EditScreen #fields TextArea { height: 6; }
+    EditScreen #fields TextArea:focus { height: 18; }
+    /* Section tabs fill the rest of the dialog; the editor fills its tab. */
+    EditScreen #bodies { height: 1fr; margin-top: 1; }
+    EditScreen TabPane TextArea, EditScreen TabPane TextArea:focus { height: 1fr; }
     EditScreen .section-preview {
-        height: auto;
+        height: 1fr;
         background: $boost;
         border: round $primary-darken-1;
         padding: 0 1;
-        margin-bottom: 1;
     }
     """
 
@@ -88,35 +102,38 @@ class EditScreen(ModalScreen):
 
     def compose(self) -> ComposeResult:
         name = self._entity.get("title") or self._entity.get("name") or "new"
-        with VerticalScroll(id="dialog") as dialog:
+        with Vertical(id="dialog") as dialog:
             dialog.border_title = f"Edit {self._kind}"
             yield Static(name, classes="dialog-title")
-            for key, widget in self._fields:
-                yield Label(key)
-                raw = self._entity.get(key)
-                value = "" if raw is None else str(raw)
-                if widget == "select":
-                    yield Select(
-                        [(p, p) for p in PRIORITIES],
-                        value=value if value in PRIORITIES else "MEDIUM",
-                        allow_blank=False,
-                        id=f"field-{key}",
-                    )
-                elif widget == "textarea":
-                    yield TextArea(value, id=f"field-{key}")
-                else:
-                    yield Input(value, id=f"field-{key}")
-            for i, section in enumerate(self._sections):
-                yield Label(f"§ {section['title']}")
-                yield TextArea(section.get("content", ""), id=f"section-{i}")
-                preview = Markdown(
-                    section.get("content", ""),
-                    id=f"preview-{i}",
-                    classes="section-preview",
-                    parser_factory=make_parser,
-                )
-                preview.display = False
-                yield preview
+            with VerticalScroll(id="fields"):
+                for key, widget in self._fields:
+                    yield Label(key)
+                    raw = self._entity.get(key)
+                    value = "" if raw is None else str(raw)
+                    if widget == "select":
+                        yield Select(
+                            [(p, p) for p in PRIORITIES],
+                            value=value if value in PRIORITIES else "MEDIUM",
+                            allow_blank=False,
+                            id=f"field-{key}",
+                        )
+                    elif widget == "textarea":
+                        yield TextArea(value, id=f"field-{key}")
+                    else:
+                        yield Input(value, id=f"field-{key}")
+            if self._sections:
+                with TabbedContent(id="bodies"):
+                    for i, section in enumerate(self._sections):
+                        with TabPane(section["title"], id=f"tab-{i}"):
+                            yield TextArea(section.get("content", ""), id=f"section-{i}")
+                            preview = Markdown(
+                                section.get("content", ""),
+                                id=f"preview-{i}",
+                                classes="section-preview",
+                                parser_factory=make_parser,
+                            )
+                            preview.display = False
+                            yield preview
         yield Footer()
 
     def _field_value(self, key: str, widget: str) -> Any:
