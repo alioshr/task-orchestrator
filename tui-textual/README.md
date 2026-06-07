@@ -40,8 +40,9 @@ uv run pytest
 
 Master-detail board: move the cursor and the right pane re-renders the
 highlighted card's sections live. `e` edit (in-app form) · `n` new feature ·
-`+` new task · `a`/`x`/`w`/`N` quick-move · `b` revert · `q` quit · `^p` command
-palette. In the edit form: `ctrl+s` save · `esc` cancel.
+`+` new task · `a`/`N` quick-move · `x`/`w` close/abandon (these confirm first) ·
+`b` revert · `q` quit · `^p` command palette. In the edit form: `ctrl+s` save ·
+`esc` cancel.
 
 ## Status
 

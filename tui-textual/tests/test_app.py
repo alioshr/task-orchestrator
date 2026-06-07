@@ -4,6 +4,7 @@ from orchestrator_tui.app import OrchestratorTUI
 from orchestrator_tui.client import OrchestratorError
 from orchestrator_tui.detail_pane import DetailPane
 from orchestrator_tui.screens.board import BoardScreen
+from orchestrator_tui.screens.confirm import ConfirmScreen
 from orchestrator_tui.screens.edit import EditScreen
 from orchestrator_tui.screens.picker import PickerScreen
 
@@ -173,6 +174,48 @@ async def test_failed_move_shows_error_toast_and_does_not_reload():
         await settle(app)
         assert any("version conflict" in m for m in messages(app, severity="error"))
         assert client.boarded == ["p"]  # no reload after a failed mutation
+
+
+async def test_destructive_move_asks_to_confirm_then_moves():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("down")
+        await pilot.press("down")  # task
+        await pilot.press("w")  # WILL_NOT_IMPLEMENT — destructive
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmScreen)
+        assert client.moved == []  # nothing happens until confirmed
+        await pilot.press("y")  # confirm
+        await settle(app)
+        assert client.moved == [("task", "t1", "WILL_NOT_IMPLEMENT", 1)]
+
+
+async def test_destructive_move_cancelled_does_not_move():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.press("w")
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmScreen)
+        await pilot.press("escape")  # cancel
+        await settle(app)
+        assert client.moved == []
+        assert isinstance(app.screen, BoardScreen)
+
+
+async def test_nondestructive_move_skips_confirmation():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.press("a")  # ACTIVE — immediate, no modal
+        await settle(app)
+        assert isinstance(app.screen, BoardScreen)
+        assert client.moved == [("task", "t1", "ACTIVE", 1)]
 
 
 async def test_edit_task_opens_modal_and_submits_payload():

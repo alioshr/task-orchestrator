@@ -24,7 +24,14 @@ from textual.widgets import Footer, Header, Tree
 from ..client import OrchestratorError
 from ..detail_pane import DetailPane
 from ..view import feature_label, task_label
+from .confirm import ConfirmScreen
 from .edit import EditScreen
+
+# Terminal states worth a confirm tap before a single key commits them.
+_DESTRUCTIVE = {
+    "CLOSED": "Close",
+    "WILL_NOT_IMPLEMENT": "Abandon",
+}
 
 
 def _fields_only(payload: dict) -> dict:
@@ -130,6 +137,19 @@ class BoardScreen(Screen):
         data = self._cursor_data()
         if not data:
             return
+        if status in _DESTRUCTIVE:
+            verb = _DESTRUCTIVE[status]
+            prompt = f"{verb} this {data['kind']}? (revert with b)"
+
+            def on_confirm(ok: bool | None) -> None:
+                if ok:
+                    self._move(data, status)
+
+            self.app.push_screen(ConfirmScreen(prompt, title=verb), on_confirm)
+        else:
+            self._move(data, status)
+
+    def _move(self, data: dict, status: str) -> None:
         self._mutate(
             lambda: self._client.move(data["kind"], data["id"], status, data["version"]),
             f"{data['kind'].capitalize()} → {status}",
