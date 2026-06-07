@@ -20,6 +20,8 @@ class BoardScreen(Screen):
     BINDINGS = [
         ("q", "app.quit", "Quit"),
         ("e", "edit", "Edit"),
+        ("n", "new_feature", "New feature"),
+        ("plus", "new_task", "New task"),
         ("a", "quick_move('ACTIVE')", "→Active"),
         ("x", "quick_move('CLOSED')", "→Closed"),
         ("w", "quick_move('WILL_NOT_IMPLEMENT')", "→Won't"),
@@ -52,7 +54,12 @@ class BoardScreen(Screen):
             for task in feature.get("tasks", []):
                 node.add_leaf(
                     task_label(task),
-                    data={"kind": "task", "id": task["id"], "version": task.get("version")},
+                    data={
+                        "kind": "task",
+                        "id": task["id"],
+                        "version": task.get("version"),
+                        "feature_id": feature["id"],
+                    },
                 )
 
     def on_mount(self) -> None:
@@ -110,6 +117,32 @@ class BoardScreen(Screen):
             self._client.edit_task(data["id"], payload)
         else:
             self._client.edit_feature(data["id"], payload)
+        self._reload()
+
+    def action_new_feature(self) -> None:
+        edited = self.app.edit_text(build_card({"priority": "MEDIUM"}, [], "feature"))
+        if edited is None:
+            return
+        fields = parse_card(edited)["fields"]
+        if not str(fields.get("name", "")).strip():
+            return
+        self._client.create_feature(self._board["project"]["id"], fields)
+        self._reload()
+
+    def action_new_task(self) -> None:
+        data = self._cursor_data()
+        if not data:
+            return
+        feature_id = data["id"] if data["kind"] == "feature" else data.get("feature_id")
+        if not feature_id:
+            return
+        edited = self.app.edit_text(build_card({"priority": "MEDIUM", "complexity": 1}, [], "task"))
+        if edited is None:
+            return
+        fields = parse_card(edited)["fields"]
+        if not str(fields.get("title", "")).strip():
+            return
+        self._client.create_task(feature_id, fields)
         self._reload()
 
     def _cursor_data(self) -> dict | None:

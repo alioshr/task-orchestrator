@@ -69,3 +69,9 @@ class OrchestratorClient:
 
     def edit_feature(self, feature_id: str, payload: dict):
         return self._invoke(["feature", "edit", feature_id], input=json.dumps(payload))
+
+    def create_feature(self, project_id: str, payload: dict):
+        return self._invoke(["feature", "create", project_id], input=json.dumps(payload))
+
+    def create_task(self, feature_id: str, payload: dict):
+        return self._invoke(["task", "create", feature_id], input=json.dumps(payload))

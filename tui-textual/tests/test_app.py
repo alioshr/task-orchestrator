@@ -30,6 +30,8 @@ class StubClient:
         self.moved: list[tuple[str, str, str, int]] = []
         self.reverted: list[tuple[str, str, int]] = []
         self.edited: list[tuple[str, str, dict]] = []
+        self.created_features: list[tuple[str, dict]] = []
+        self.created_tasks: list[tuple[str, dict]] = []
 
     def list_projects(self):
         return self._projects
@@ -64,6 +66,14 @@ class StubClient:
     def edit_feature(self, feature_id: str, payload: dict):
         self.edited.append(("feature", feature_id, payload))
         return {}
+
+    def create_feature(self, project_id: str, payload: dict):
+        self.created_features.append((project_id, payload))
+        return {"id": "f-new"}
+
+    def create_task(self, feature_id: str, payload: dict):
+        self.created_tasks.append((feature_id, payload))
+        return {"id": "t-new"}
 
     def move(self, kind: str, entity_id: str, status: str, version: int):
         self.moved.append((kind, entity_id, status, version))
@@ -153,6 +163,55 @@ async def test_edit_task_builds_card_opens_editor_and_submits_payload():
         assert payload["sections"] == {"Plan": "new body"}
         assert payload["version"] == 5
         assert client.boarded == ["p", "p"]  # reloaded after the edit
+
+
+async def test_new_feature_creates_via_editor_and_reloads():
+    client = StubClient([])
+    app = OrchestratorTUI(
+        client=client,
+        project_id="p",
+        edit_text=lambda _: "name: Billing\npriority: LOW\nsummary: pay\ndescription: \n",
+    )
+    async with app.run_test() as pilot:
+        await pilot.press("n")
+        await pilot.pause()
+        assert len(client.created_features) == 1
+        project_id, fields = client.created_features[0]
+        assert project_id == "p"
+        assert fields["name"] == "Billing"
+        assert client.boarded == ["p", "p"]  # reloaded
+
+
+async def test_new_feature_cancelled_when_name_blank():
+    client = StubClient([])
+    app = OrchestratorTUI(
+        client=client,
+        project_id="p",
+        edit_text=lambda _: "name: \npriority: MEDIUM\nsummary: \ndescription: \n",
+    )
+    async with app.run_test() as pilot:
+        await pilot.press("n")
+        await pilot.pause()
+        assert client.created_features == []
+
+
+async def test_new_task_creates_under_the_cursor_feature():
+    client = StubClient([])
+    app = OrchestratorTUI(
+        client=client,
+        project_id="p",
+        edit_text=lambda _: "title: Invoice\npriority: MEDIUM\ncomplexity: 2\nsummary: inv\ndescription: \n",
+    )
+    async with app.run_test() as pilot:
+        await pilot.press("down")  # feature
+        await pilot.press("down")  # its task t1 (owned by feature f1)
+        await pilot.press("plus")  # new task under f1
+        await pilot.pause()
+        assert len(client.created_tasks) == 1
+        feature_id, fields = client.created_tasks[0]
+        assert feature_id == "f1"
+        assert fields["title"] == "Invoice"
+        assert fields["complexity"] == 2
 
 
 async def test_revert_sends_revert_with_version():

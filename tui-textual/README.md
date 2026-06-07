@@ -36,7 +36,13 @@ Compare against the Ink TUI: `orchestrator tui`.
 uv run pytest
 ```
 
+## Keys
+
+On the board: `enter` open detail · `e` edit card ($EDITOR) · `a`/`x`/`w`/`N`
+quick-move · `b` revert · `q` quit. In detail: `esc`/`q`/`h` back.
+
 ## Status
 
-Vertical slice: read-only project picker → board. Mutations (move/revert/edit
-card, create) are deferred to later increments.
+Picker → board (Kanagawa Lotus theme, status/priority badges) · detail view
+(sections as Markdown) · quick-move + revert · edit card via $EDITOR. Granular
+create (one feature/task) is the remaining gap vs the Ink TUI.

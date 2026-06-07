@@ -77,6 +77,25 @@ def test_feature_edit_pipes_json_payload():
     assert json.loads(runner.inputs[0]) == {"version": 1, "summary": "s"}
 
 
+def test_create_feature_pipes_json_under_the_project():
+    runner = fake_runner(stdout='{"id":"f-new"}')
+    client = OrchestratorClient(runner=runner)
+
+    out = client.create_feature("p1", {"name": "Billing", "priority": "LOW", "summary": "pay"})
+    assert out == {"id": "f-new"}
+    assert runner.calls == [["feature", "create", "p1"]]
+    assert json.loads(runner.inputs[0]) == {"name": "Billing", "priority": "LOW", "summary": "pay"}
+
+
+def test_create_task_pipes_json_under_the_feature():
+    runner = fake_runner(stdout='{"id":"t-new"}')
+    client = OrchestratorClient(runner=runner)
+
+    client.create_task("f1", {"title": "X", "priority": "MEDIUM", "complexity": 2, "summary": "s"})
+    assert runner.calls == [["task", "create", "f1"]]
+    assert json.loads(runner.inputs[0])["complexity"] == 2
+
+
 def test_nonzero_exit_raises_orchestrator_error_from_stderr():
     runner = fake_runner(returncode=3, stderr="Daemon is not running.\n")
     client = OrchestratorClient(runner=runner)
