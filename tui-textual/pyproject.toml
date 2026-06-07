@@ -1,0 +1,29 @@
+[project]
+name = "orchestrator-tui"
+version = "0.1.0"
+description = "Textual TUI for task-orchestrator — a client of the orchestrator CLI"
+readme = "README.md"
+authors = [
+    { name = "Aliosh Romano Pimenta", email = "alioshr@protonmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "textual>=8.2.7",
+]
+
+[project.scripts]
+orchestrator-tui = "orchestrator_tui:main"
+
+[build-system]
+requires = ["uv_build>=0.9.7,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "pytest-asyncio>=1.4.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
