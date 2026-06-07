@@ -3,15 +3,25 @@ the highlighted card's sections live as the cursor moves.
 
 Features are top-level nodes, their tasks nested beneath. Single keys quick-move
 (a/x/w/N) or revert (b) the node under the cursor, then reload from the daemon.
+
+Every CLI call runs off the event loop in a worker (``asyncio.to_thread``) so the
+UI never blocks: cursor-move detail fetches are exclusive (the latest wins, the
+rest are cancelled), mutations show a spinner on the tree and raise a toast on
+success or failure.
 """
 
 from __future__ import annotations
 
+import asyncio
+from typing import Callable
+
+from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Tree
 
+from ..client import OrchestratorError
 from ..detail_pane import DetailPane
 from ..view import feature_label, task_label
 from .edit import EditScreen
@@ -89,11 +99,7 @@ class BoardScreen(Screen):
     def on_mount(self) -> None:
         self.query_one(Tree).focus()
 
-    def _reload(self) -> None:
-        self._board = self._client.board(self._board["project"]["id"])
-        tree = self.query_one(Tree)
-        tree.clear()
-        self._populate(tree)
+    # ── detail (right pane) ────────────────────────────────────────────────
 
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         self._show_detail(event.node.data)
@@ -102,46 +108,60 @@ class BoardScreen(Screen):
         self._show_detail(event.node.data)
 
     def _show_detail(self, data: dict | None) -> None:
-        if not data:
+        if data:
+            self._load_detail(data["kind"], data["id"])
+
+    @work(exclusive=True, group="detail")
+    async def _load_detail(self, kind: str, entity_id: str) -> None:
+        try:
+            detail = await self._fetch_detail(kind, entity_id)
+        except OrchestratorError as exc:
+            self.notify(exc.message, title="detail", severity="error")
             return
-        if data["kind"] == "task":
-            detail = self._client.task_detail(data["id"])
-        else:
-            detail = self._client.feature_detail(data["id"])
-        self.query_one(DetailPane).show(detail, data["kind"])
+        self.query_one(DetailPane).show(detail, kind)
+
+    async def _fetch_detail(self, kind: str, entity_id: str) -> dict:
+        fetch = self._client.task_detail if kind == "task" else self._client.feature_detail
+        return await asyncio.to_thread(fetch, entity_id)
+
+    # ── mutations ──────────────────────────────────────────────────────────
 
     def action_quick_move(self, status: str) -> None:
         data = self._cursor_data()
         if not data:
             return
-        self._client.move(data["kind"], data["id"], status, data["version"])
-        self._reload()
+        self._mutate(
+            lambda: self._client.move(data["kind"], data["id"], status, data["version"]),
+            f"{data['kind'].capitalize()} → {status}",
+        )
 
     def action_revert(self) -> None:
         data = self._cursor_data()
         if not data:
             return
-        self._client.revert(data["kind"], data["id"], data["version"])
-        self._reload()
+        self._mutate(
+            lambda: self._client.revert(data["kind"], data["id"], data["version"]),
+            f"{data['kind'].capitalize()} reverted",
+        )
 
     def action_edit(self) -> None:
         data = self._cursor_data()
-        if not data:
+        if data:
+            self._open_edit(data["kind"], data["id"])
+
+    @work(group="edit")
+    async def _open_edit(self, kind: str, entity_id: str) -> None:
+        try:
+            detail = await self._fetch_detail(kind, entity_id)
+        except OrchestratorError as exc:
+            self.notify(exc.message, title="edit", severity="error")
             return
-        kind = data["kind"]
-        if kind == "task":
-            detail = self._client.task_detail(data["id"])
-        else:
-            detail = self._client.feature_detail(data["id"])
 
         def submit(payload: dict | None) -> None:
             if payload is None:
                 return
-            if kind == "task":
-                self._client.edit_task(data["id"], payload)
-            else:
-                self._client.edit_feature(data["id"], payload)
-            self._reload()
+            edit = self._client.edit_task if kind == "task" else self._client.edit_feature
+            self._mutate(lambda: edit(entity_id, payload), f"{kind.capitalize()} saved")
 
         self.app.push_screen(EditScreen(detail, kind), submit)
 
@@ -154,8 +174,8 @@ class BoardScreen(Screen):
             fields = _fields_only(payload)
             if not str(fields.get("name", "")).strip():
                 return
-            self._client.create_feature(self._board["project"]["id"], fields)
-            self._reload()
+            project_id = self._board["project"]["id"]
+            self._mutate(lambda: self._client.create_feature(project_id, fields), "Feature created")
 
         self.app.push_screen(EditScreen(detail, "feature"), submit)
 
@@ -174,10 +194,26 @@ class BoardScreen(Screen):
             fields = _fields_only(payload)
             if not str(fields.get("title", "")).strip():
                 return
-            self._client.create_task(feature_id, fields)
-            self._reload()
+            self._mutate(lambda: self._client.create_task(feature_id, fields), "Task created")
 
         self.app.push_screen(EditScreen(detail, "task"), submit)
+
+    @work(group="mutate")
+    async def _mutate(self, action: Callable[[], object], success: str) -> None:
+        """Run a mutating CLI call off-thread, reload the board, toast the result."""
+        tree = self.query_one(Tree)
+        tree.loading = True
+        try:
+            await asyncio.to_thread(action)
+            self._board = await asyncio.to_thread(self._client.board, self._board["project"]["id"])
+        except OrchestratorError as exc:
+            self.notify(exc.message, title="orchestrator", severity="error")
+            return
+        finally:
+            tree.loading = False
+        tree.clear()
+        self._populate(tree)
+        self.notify(success)
 
     def _cursor_data(self) -> dict | None:
         node = self.query_one(Tree).cursor_node

@@ -64,8 +64,8 @@ async def test_highlighting_a_node_updates_the_detail_pane():
         await pilot.pause()
         tree = app.screen.query_one(Tree)
         await pilot.press("down")
-        await pilot.pause()
         await pilot.press("down")
+        await app.workers.wait_for_complete()
         await pilot.pause()
         node = tree.cursor_node
         assert node is not None and node.data["kind"] == "task"

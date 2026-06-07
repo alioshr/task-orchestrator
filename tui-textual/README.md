@@ -48,5 +48,8 @@ palette. In the edit form: `ctrl+s` save · `esc` cancel.
 Beyond Ink parity. A live **master-detail** layout (left Tree, right pane that
 follows the cursor) replaces screen-stacking, and edit/create happen in an
 **in-app modal form** (Input/Select/TextArea per section) — no $EDITOR suspend.
-Picker → board (Kanagawa Lotus theme, status/priority badges) · sections render
-as Markdown in place · quick-move + revert.
+Every CLI call runs **off the event loop** in a worker, so the UI never blocks:
+cursor-move detail fetches are exclusive (latest wins), mutations show a spinner
+and raise a success/error **toast**. Picker → board (Kanagawa Lotus theme,
+status/priority badges) · sections render as Markdown in place · quick-move +
+revert.

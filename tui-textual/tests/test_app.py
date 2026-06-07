@@ -1,10 +1,20 @@
 from textual.widgets import Input, ListItem, ListView
 
 from orchestrator_tui.app import OrchestratorTUI
+from orchestrator_tui.client import OrchestratorError
 from orchestrator_tui.detail_pane import DetailPane
 from orchestrator_tui.screens.board import BoardScreen
 from orchestrator_tui.screens.edit import EditScreen
 from orchestrator_tui.screens.picker import PickerScreen
+
+
+async def settle(app):
+    """Wait for background workers (threaded CLI calls) to finish."""
+    await app.workers.wait_for_complete()
+
+
+def messages(app, severity=None):
+    return [n.message for n in app._notifications if severity is None or n.severity == severity]
 
 BOARD = {
     "project": {"id": "p", "name": "Proj"},
@@ -116,7 +126,7 @@ async def test_highlighting_a_task_shows_its_detail_in_the_pane():
         assert isinstance(app.screen, BoardScreen)
         await pilot.press("down")  # land cursor on the feature (line 0)
         await pilot.press("down")  # move to its task leaf (line 1)
-        await pilot.pause()
+        await settle(app)
         # master-detail: no screen push — the detail renders in place
         assert isinstance(app.screen, BoardScreen)
         assert ("task", "t1") in client.detailed
@@ -132,10 +142,37 @@ async def test_quick_move_sends_move_with_version_and_reloads_board():
         await pilot.press("down")  # cursor onto the feature
         await pilot.press("down")  # onto its task
         await pilot.press("a")  # quick-move → ACTIVE
-        await pilot.pause()
+        await settle(app)
         assert client.moved == [("task", "t1", "ACTIVE", 1)]
         # the board was re-fetched after the mutation (initial + reload)
         assert client.boarded == ["p", "p"]
+
+
+async def test_quick_move_shows_a_success_toast():
+    client = StubClient([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.press("a")  # → ACTIVE
+        await settle(app)
+        assert any("ACTIVE" in m for m in messages(app))
+
+
+async def test_failed_move_shows_error_toast_and_does_not_reload():
+    class FailingMove(StubClient):
+        def move(self, *args):
+            raise OrchestratorError("version conflict", exit_code=2)
+
+    client = FailingMove([])
+    app = OrchestratorTUI(client=client, project_id="p")
+    async with app.run_test() as pilot:
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.press("a")
+        await settle(app)
+        assert any("version conflict" in m for m in messages(app, severity="error"))
+        assert client.boarded == ["p"]  # no reload after a failed mutation
 
 
 async def test_edit_task_opens_modal_and_submits_payload():
@@ -144,7 +181,8 @@ async def test_edit_task_opens_modal_and_submits_payload():
     async with app.run_test() as pilot:
         await pilot.press("down")  # feature
         await pilot.press("down")  # task
-        await pilot.press("e")  # edit → in-app modal
+        await pilot.press("e")  # edit → in-app modal (detail fetched off-thread)
+        await settle(app)
         await pilot.pause()
 
         # an in-app form, not a $EDITOR suspend, prefilled from the fresh detail
@@ -153,7 +191,7 @@ async def test_edit_task_opens_modal_and_submits_payload():
         assert title.value == "Login"
         title.value = "Renamed"
         await pilot.press("ctrl+s")
-        await pilot.pause()
+        await settle(app)
 
         assert len(client.edited) == 1
         kind, entity_id, payload = client.edited[0]
@@ -173,7 +211,7 @@ async def test_new_feature_creates_via_modal_and_reloads():
         assert isinstance(app.screen, EditScreen)
         app.screen.query_one("#field-name", Input).value = "Billing"
         await pilot.press("ctrl+s")
-        await pilot.pause()
+        await settle(app)
         assert len(client.created_features) == 1
         project_id, fields = client.created_features[0]
         assert project_id == "p"
@@ -205,7 +243,7 @@ async def test_new_task_creates_under_the_cursor_feature():
         app.screen.query_one("#field-title", Input).value = "Invoice"
         app.screen.query_one("#field-complexity", Input).value = "2"
         await pilot.press("ctrl+s")
-        await pilot.pause()
+        await settle(app)
         assert len(client.created_tasks) == 1
         feature_id, fields = client.created_tasks[0]
         assert feature_id == "f1"
@@ -219,5 +257,5 @@ async def test_revert_sends_revert_with_version():
     async with app.run_test() as pilot:
         await pilot.press("down")  # feature
         await pilot.press("b")  # revert the feature one step
-        await pilot.pause()
+        await settle(app)
         assert client.reverted == [("feature", "f1", 2)]
