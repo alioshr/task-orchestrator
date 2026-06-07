@@ -1,5 +1,9 @@
 # Deferred MCP tools (dropped in v4.0)
 
+> **Status (2026-06-07): `revert` and `terminate` have been REBUILT** as
+> HTTP-native operations — see the per-section notes below. `manage-dependency`,
+> `sync`, and `query-container`'s graph-context assembly remain deferred.
+
 The v4.0 consolidation deleted the MCP layer (`src/server.ts`, `src/tools/`,
 `@modelcontextprotocol/sdk`). Most of the 25 MCP tools were thin adapters over
 `src/services/*` / `src/repos/*`, so their logic survives and is reachable from
@@ -46,6 +50,10 @@ became `POST /agent/tasks/:id/{start,complete,block}`).
 
 ## 1. `revert` — step a task/feature one pipeline state backward
 
+> **✅ REBUILT (2026-06-07).** `revertEntity` in `src/services/lifecycle.ts`
+> (sibling of `advanceEntity`), exposed at `POST /ui/{tasks,features}/:id/revert`
+> and bound to the TUI `b` key. Guards/invariants below were ported as designed.
+
 **Was:** `src/tools/revert.ts` (116 lines). Signature: `{ containerType, id, version }`.
 
 **Logic / invariants:**
@@ -60,6 +68,16 @@ became `POST /agent/tasks/:id/{start,complete,block}`).
 `advanceEntity`), exposed via e.g. `POST /agent/tasks/:id/revert`.
 
 ## 2. `terminate` — force a task/feature to WILL_NOT_IMPLEMENT
+
+> **✅ REBUILT (2026-06-07), as an enhancement to the existing freeform move
+> rather than a new tool.** A human already terminates by moving an entity to
+> `WILL_NOT_IMPLEMENT` (TUI `w` → `moveEntity`), which already runs the feature
+> cascade. The missing piece — surfacing the **stranded dependents** that
+> terminate does NOT auto-unblock — was added: the shared transition core now
+> returns `affectedDependents` (for the terminated entity and, when the cascade
+> rolls a parent feature to WNI, the feature's dependents), and the TUI warns
+> "N dependent(s) still blocked — reassess". The old tool's terminal-state
+> refusal is intentionally NOT reintroduced (freeform move is a human override).
 
 **Was:** `src/tools/terminate.ts` (231 lines). Signature: `{ containerType, id, version, reason? }`.
 

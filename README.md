@@ -10,10 +10,12 @@ orchestration. Agents drive it through the `orchestrator` CLI — one global
 background daemon plus thin commands that mirror the API — and two thin skills
 (planning + execute).
 
-> Migrating from v3 (MCP)? The MCP tool layer is gone. Capabilities that have
-> no HTTP equivalent yet (`revert`, `terminate`, dependency management, `sync`,
-> graph-context assembly) are documented for rebuild-on-demand in
-> [`docs/deferred-mcp-tools.md`](docs/deferred-mcp-tools.md).
+> Migrating from v3 (MCP)? The MCP tool layer is gone. `revert` and `terminate`
+> have been rebuilt as HTTP-native operations (`POST /ui/{tasks,features}/:id/revert`
+> and a terminate move via `moveTo` → `WILL_NOT_IMPLEMENT`, which now reports
+> stranded dependents). The remaining capabilities with no HTTP equivalent yet
+> (dependency management, `sync`, graph-context assembly) are documented for
+> rebuild-on-demand in [`docs/deferred-mcp-tools.md`](docs/deferred-mcp-tools.md).
 
 ## Core model
 
@@ -58,9 +60,17 @@ background daemon plus thin commands that mirror the API — and two thin skills
 The published bin is `orchestrator`, a CLI that runs (and talks to) a single
 background daemon.
 
+> **Bun is required.** The `orchestrator` bin runs under Bun
+> (`#!/usr/bin/env bun`) and uses Bun-native APIs (`bun:sqlite`, `Bun.serve`),
+> so Bun must be installed and on your `PATH`. It does **not** run on plain
+> Node. If Bun is missing, the shell reports `env: bun: No such file or
+> directory` — install Bun from https://bun.sh and re-run. To ship to users who
+> don't have Bun, build the self-contained binary below instead.
+
 ```bash
-# Global install (requires Bun on the machine)
+# Global install (either package manager works; Bun must be on PATH to run it)
 bun install -g @allpepper/task-orchestrator
+# or: npm install -g @allpepper/task-orchestrator
 orchestrator start          # start the daemon (idempotent, detached)
 orchestrator status
 orchestrator stop

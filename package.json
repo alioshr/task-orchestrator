@@ -12,7 +12,9 @@
     "src",
     "!src/**/*.test.ts",
     "!src/**/__tests__",
-    "!src/tui"
+    "!src/tui",
+    "!src/test-env.ts",
+    "!src/test-setup.ts"
   ],
   "publishConfig": {
     "access": "public"
