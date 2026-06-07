@@ -45,6 +45,60 @@ export function cardToYaml(card: CardEditableInput): string {
   return header + stringify(editable);
 }
 
+// Blank "new card" templates for the creation flow ($EDITOR on an empty card).
+// Hand-built (not stringify) so empty fields render as `name:` (parses to null)
+// rather than `name: ""`, letting the user type straight after the colon.
+
+export function blankFeatureYaml(): string {
+  return [
+    '# New feature (new feature) — fill in the fields, then save and quit.',
+    '# Lines starting with # are ignored.   priority: HIGH | MEDIUM | LOW',
+    '',
+    'name:',
+    'priority: MEDIUM',
+    'summary:',
+    'description:',
+    '',
+  ].join('\n');
+}
+
+export function blankTaskYaml(): string {
+  return [
+    '# New task (new task) — fill in the fields, then save and quit.',
+    '# Lines starting with # are ignored.   priority: HIGH | MEDIUM | LOW   complexity: 1-10',
+    '',
+    'title:',
+    'priority: MEDIUM',
+    'complexity: 1',
+    'summary:',
+    'description:',
+    '',
+  ].join('\n');
+}
+
+export interface NewFeatureFields {
+  name?: string;
+  summary?: string;
+  description?: string;
+  priority?: string;
+}
+
+export function parseNewFeatureYaml(text: string): NewFeatureFields {
+  const data = parse(text); // throws on malformed YAML
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('card must be a YAML mapping of fields');
+  }
+
+  const d = data as Record<string, unknown>;
+  const out: NewFeatureFields = {};
+  for (const field of ['name', 'summary', 'description', 'priority'] as const) {
+    if (typeof d[field] === 'string') {
+      out[field] = d[field] as string;
+    }
+  }
+  return out;
+}
+
 export function parseCardYaml(text: string): CardEdit {
   const data = parse(text); // throws on malformed YAML
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {

@@ -3,7 +3,13 @@ import { Box, Text, useApp, useInput, useStdin } from 'ink';
 import { BoardView } from './components/BoardView';
 import { DetailView } from './components/DetailView';
 import { buildRows, filterBoard, type BoardLike, type BoardTask } from './view-model';
-import { cardToYaml, parseCardYaml } from './card-yaml';
+import {
+  cardToYaml,
+  parseCardYaml,
+  blankFeatureYaml,
+  blankTaskYaml,
+  parseNewFeatureYaml,
+} from './card-yaml';
 import { editInEditor } from './editor';
 import type { TaskDetail, TuiClient } from './client';
 
@@ -50,9 +56,11 @@ export interface AppProps {
   client: TuiClient;
   projectId: string;
   projectName: string;
+  // Injectable so the $EDITOR flows are testable without spawning an editor.
+  editText?: (initial: string) => string;
 }
 
-export function App({ client, projectId, projectName }: AppProps) {
+export function App({ client, projectId, projectName, editText = editInEditor }: AppProps) {
   const { exit } = useApp();
   const { isRawModeSupported, setRawMode } = useStdin();
   const { board, error, refresh } = useBoard(client, projectId);
@@ -74,6 +82,20 @@ export function App({ client, projectId, projectName }: AppProps) {
     }
   };
 
+  // Run the injected editor with the Ink raw-mode dance around it. Returns the
+  // edited text, or null if the editor failed (message already set).
+  const runEditor = (initial: string): string | null => {
+    try {
+      if (isRawModeSupported) setRawMode(false);
+      return editText(initial);
+    } catch (e) {
+      setMessage(`✗ editor: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    } finally {
+      if (isRawModeSupported) setRawMode(true);
+    }
+  };
+
   const editTaskCard = async (taskId: string) => {
     if (!board) return;
     const full = findTask(board, taskId);
@@ -89,16 +111,8 @@ export function App({ client, projectId, projectName }: AppProps) {
       complexity: full.complexity ?? 1,
     });
 
-    let edited: string;
-    try {
-      if (isRawModeSupported) setRawMode(false);
-      edited = editInEditor(yaml);
-    } catch (e) {
-      setMessage(`✗ editor: ${e instanceof Error ? e.message : String(e)}`);
-      return;
-    } finally {
-      if (isRawModeSupported) setRawMode(true);
-    }
+    const edited = runEditor(yaml);
+    if (edited === null) return;
 
     let fields;
     try {
@@ -116,6 +130,58 @@ export function App({ client, projectId, projectName }: AppProps) {
       await client.editTask(full.id, fields as Record<string, unknown>, full.version);
       await refresh();
       setMessage(`Edited "${full.title}".`);
+    } catch (e) {
+      setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const createFeatureFlow = async () => {
+    const edited = runEditor(blankFeatureYaml());
+    if (edited === null) return;
+
+    let fields;
+    try {
+      fields = parseNewFeatureYaml(edited);
+    } catch (e) {
+      setMessage(`✗ invalid YAML: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (!fields.name?.trim()) {
+      setMessage('Cancelled (no name).');
+      return;
+    }
+
+    try {
+      const created = await client.createFeature(projectId, fields as Record<string, unknown>);
+      await refresh();
+      setExpanded((prev) => new Set(prev).add(created.id));
+      setMessage(`Created feature "${fields.name}".`);
+    } catch (e) {
+      setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const createTaskFlow = async (featureId: string) => {
+    const edited = runEditor(blankTaskYaml());
+    if (edited === null) return;
+
+    let fields;
+    try {
+      fields = parseCardYaml(edited);
+    } catch (e) {
+      setMessage(`✗ invalid YAML: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (!fields.title?.trim()) {
+      setMessage('Cancelled (no title).');
+      return;
+    }
+
+    try {
+      await client.createTask(featureId, fields as Record<string, unknown>);
+      await refresh();
+      setExpanded((prev) => new Set(prev).add(featureId));
+      setMessage(`Created task "${fields.title}".`);
     } catch (e) {
       setMessage(`✗ ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -182,6 +248,11 @@ export function App({ client, projectId, projectName }: AppProps) {
       void refresh().then(() => setMessage('Refreshed.'));
       return;
     }
+    // Create a feature — works even on an empty board (no rows yet).
+    if (input === 'n') {
+      void createFeatureFlow();
+      return;
+    }
     if (rows.length === 0) return;
 
     if (input === 'j' || key.downArrow) {
@@ -193,6 +264,14 @@ export function App({ client, projectId, projectName }: AppProps) {
       return;
     }
     if (!selected) return;
+
+    // Add a task under the selected feature (or the feature owning the
+    // selected task).
+    if (input === '+') {
+      const featureId = selected.kind === 'feature' ? selected.id : selected.featureId;
+      void createTaskFlow(featureId);
+      return;
+    }
 
     if (input === 'l' || key.return || key.rightArrow) {
       if (selected.kind === 'feature') toggleExpand(selected.id);
@@ -235,7 +314,7 @@ export function App({ client, projectId, projectName }: AppProps) {
   const footer =
     mode === 'detail'
       ? 'e edit · h/esc/q back'
-      : 'j/k move · l open/expand · h collapse · e edit · / filter · a/x/w/N move · r refresh · q quit';
+      : 'j/k move · l open/expand · h collapse · n new feature · + new task · e edit · / filter · a/x/w/N move · r refresh · q quit';
 
   return (
     <Box flexDirection="column">

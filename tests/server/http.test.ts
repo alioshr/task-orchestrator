@@ -157,6 +157,63 @@ test('POST /agent/projects invalid JSON -> 422 MISSING_FIELD', async () => {
 });
 
 // ---------------------------------------------------------------------------
+// POST /ui/projects/:id/features  and  POST /ui/features/:id/tasks
+// ---------------------------------------------------------------------------
+
+test('POST /ui/projects/:id/features -> 201, feature persisted', async () => {
+  const projectId = makeProject();
+  const name = uniq('ui-feat');
+  const res = await handler(
+    new Request(`http://localhost/ui/projects/${projectId}/features`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, summary: 'made via /ui', priority: 'HIGH' }),
+    })
+  );
+  expect(res.status).toBe(201);
+  expect(res.headers.get('content-type')).toContain('application/json');
+  expect((await readJson(res)).success).toBe(true);
+  expect(featureExists(name)).toBe(true);
+});
+
+test('POST /ui/features/:id/tasks -> 201, task persisted under the feature', async () => {
+  const projectId = makeProject();
+  const featRes = await handler(
+    new Request(`http://localhost/ui/projects/${projectId}/features`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: uniq('ui-parent'), summary: 'parent', priority: 'MEDIUM' }),
+    })
+  );
+  const featBody = (await featRes.json()) as { data?: { id?: string } };
+  const featureId = featBody.data!.id!;
+
+  const title = uniq('ui-task');
+  const res = await handler(
+    new Request(`http://localhost/ui/features/${featureId}/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, summary: 'made via /ui', priority: 'LOW', complexity: 3 }),
+    })
+  );
+  expect(res.status).toBe(201);
+  expect((await readJson(res)).success).toBe(true);
+  expect(taskExists(title)).toBe(true);
+});
+
+test('POST /ui/features/:id/tasks invalid JSON -> 422 MISSING_FIELD', async () => {
+  const res = await handler(
+    new Request('http://localhost/ui/features/whatever/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{ not json',
+    })
+  );
+  expect(res.status).toBe(422);
+  expect((await readJson(res)).code).toBe('MISSING_FIELD');
+});
+
+// ---------------------------------------------------------------------------
 // Happy path
 // ---------------------------------------------------------------------------
 

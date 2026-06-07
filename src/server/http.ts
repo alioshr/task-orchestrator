@@ -41,6 +41,7 @@ import { projectBoard, projectsList } from '../ui/board';
 import { moveEntityHandler } from '../ui/move';
 import { editTaskHandler } from '../ui/edit';
 import { taskDetail } from '../ui/detail';
+import { createFeatureHandler, createTaskHandler } from '../ui/create';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
 
@@ -263,6 +264,25 @@ export function buildFetchHandler(): (
       }
 
       if (req.method === 'POST') {
+        // Human-client create (TUI + GUI): one entity at a time.
+        const featureCreate = url.pathname.match(/^\/ui\/projects\/([^/]+)\/features$/);
+        const taskCreate = url.pathname.match(/^\/ui\/features\/([^/]+)\/tasks$/);
+        if (featureCreate || taskCreate) {
+          let parsed: unknown;
+          try { parsed = await req.json(); }
+          catch {
+            return json(422, {
+              success: false,
+              code: 'MISSING_FIELD',
+              error: 'request body is not valid JSON',
+            });
+          }
+          const { status, body } = featureCreate
+            ? createFeatureHandler(featureCreate[1]!, parsed)
+            : createTaskHandler(taskCreate![1]!, parsed);
+          return json(status, body);
+        }
+
         // Human-client freeform move (TUI + GUI).
         const taskMove = url.pathname.match(/^\/ui\/tasks\/([^/]+)\/moveTo$/);
         const featureMove = url.pathname.match(/^\/ui\/features\/([^/]+)\/moveTo$/);

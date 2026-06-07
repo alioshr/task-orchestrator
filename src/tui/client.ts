@@ -38,6 +38,8 @@ export interface TuiClient {
   fetchTaskDetail(id: string): Promise<TaskDetail>;
   move(kind: 'task' | 'feature', id: string, targetStatus: string, version: number): Promise<void>;
   editTask(id: string, fields: Record<string, unknown>, version: number): Promise<void>;
+  createFeature(projectId: string, fields: Record<string, unknown>): Promise<{ id: string }>;
+  createTask(featureId: string, fields: Record<string, unknown>): Promise<{ id: string }>;
 }
 
 export function httpTuiClient(home: string): TuiClient {
@@ -61,6 +63,18 @@ export function httpTuiClient(home: string): TuiClient {
         method: 'PATCH',
         body: { ...fields, version },
       });
+    },
+    async createFeature(projectId, fields) {
+      return (await request(home, `/ui/projects/${encodeURIComponent(projectId)}/features`, {
+        method: 'POST',
+        body: fields,
+      })) as { id: string };
+    },
+    async createTask(featureId, fields) {
+      return (await request(home, `/ui/features/${encodeURIComponent(featureId)}/tasks`, {
+        method: 'POST',
+        body: fields,
+      })) as { id: string };
     },
   };
 }

@@ -28,6 +28,8 @@ function makeClient(over: Partial<TuiClient> = {}): TuiClient {
     }),
     move: async () => {},
     editTask: async () => {},
+    createFeature: async () => ({ id: 'f-new' }),
+    createTask: async () => ({ id: 't-new' }),
     ...over,
   };
 }
@@ -89,6 +91,65 @@ describe('App', () => {
     await tick();
     expect(lastFrame()).not.toContain('plan body');
     expect(lastFrame()).toContain('Auth');
+  });
+
+  it('creates a feature via n (editor injected)', async () => {
+    const calls: Array<{ projectId: string; fields: Record<string, unknown> }> = [];
+    const client = makeClient({
+      createFeature: async (projectId, fields) => {
+        calls.push({ projectId, fields });
+        return { id: 'f-new' };
+      },
+    });
+    const editText = () => 'name: Payments\npriority: HIGH\nsummary: money\ndescription:\n';
+    const { stdin } = render(
+      <App client={client} projectId="p" projectName="Proj" editText={editText} />
+    );
+    await tick();
+    stdin.write('n');
+    await tick();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.projectId).toBe('p');
+    expect(calls[0]!.fields).toMatchObject({ name: 'Payments', priority: 'HIGH', summary: 'money' });
+  });
+
+  it('cancels feature creation when the name is left blank', async () => {
+    const calls: unknown[] = [];
+    const client = makeClient({
+      createFeature: async () => {
+        calls.push(1);
+        return { id: 'f-new' };
+      },
+    });
+    const editText = () => 'name:\npriority: MEDIUM\nsummary:\n';
+    const { stdin } = render(
+      <App client={client} projectId="p" projectName="Proj" editText={editText} />
+    );
+    await tick();
+    stdin.write('n');
+    await tick();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('creates a task under the selected feature via + (editor injected)', async () => {
+    const calls: Array<{ featureId: string; fields: Record<string, unknown> }> = [];
+    const client = makeClient({
+      createTask: async (featureId, fields) => {
+        calls.push({ featureId, fields });
+        return { id: 't-new' };
+      },
+    });
+    const editText = () => 'title: Refund\npriority: LOW\ncomplexity: 2\nsummary: refunds\ndescription:\n';
+    const { stdin } = render(
+      <App client={client} projectId="p" projectName="Proj" editText={editText} />
+    );
+    await tick();
+    // selectedIndex 0 is the feature row by default.
+    stdin.write('+');
+    await tick();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.featureId).toBe('f1');
+    expect(calls[0]!.fields).toMatchObject({ title: 'Refund', priority: 'LOW', complexity: 2 });
   });
 
   it('quick-moves the selected task through the client', async () => {
